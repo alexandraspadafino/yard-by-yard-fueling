@@ -8,9 +8,9 @@ struct YardByYardApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if model.draft != nil {
+                if model.draft != nil, model.isInSetup {
                     SetupView().environment(\.theme, Theme(.midday))
-                } else if let book = model.books.last {
+                } else if model.draft == nil, let book = model.books.last {
                     RaceSavedView(book: book).environment(\.theme, Theme(.midday))
                 } else {
                     WelcomeView().environment(\.theme, Theme(.sunrise))

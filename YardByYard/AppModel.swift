@@ -11,6 +11,8 @@ final class AppModel {
     }
 
     private var saved = Saved() { didSet { if saved != oldValue { save() } } }
+    /// Setup reopens by itself when there are unfinished answers.
+    private(set) var isInSetup = true
     var saveFailed = false
     var loadFailed = false
 
@@ -27,6 +29,17 @@ final class AppModel {
         file = folder.appending(path: "races.json")
         #if DEBUG
         if CommandLine.arguments.contains("-startFresh") { try? FileManager.default.removeItem(at: file) }
+        #endif
+        #if DEBUG
+        // Lets tests begin at the Foods question.
+        if CommandLine.arguments.contains("-startAtFoods") {
+            startSetup()
+            draft?.name = "Pine Hollow Backyard"
+            draft?.choose(.backyard)
+            draft?.tracking = .loop
+            draft?.step = 6
+            return
+        }
         #endif
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
@@ -49,6 +62,8 @@ final class AppModel {
     }
 
     func startSetup() {
+        isInSetup = true
+        guard draft == nil else { return }
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
         var start = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: tomorrow)
         start.hour = 7
@@ -56,8 +71,6 @@ final class AppModel {
         draft = RaceDraft(start: start)
     }
 
-    func finishQuestions() {
-        guard let race = draft?.race() else { return }
-        saved = Saved(draft: nil, books: saved.books + [RaceBook(race: race)])
-    }
+    /// Back to Welcome. The answers are kept, and "I'm racing" picks them up again.
+    func leaveSetup() { isInSetup = false }
 }

@@ -40,6 +40,12 @@ struct SetupPage<Content: View, Footer: View>: View {
             VStack(spacing: 8) { footer }.padding(.horizontal, 18).padding(.vertical, 10).background(Color(theme.background))
         }
         .background(Color(theme.background).ignoresSafeArea())
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+            }
+        }
     }
 
     private var header: some View {
@@ -85,8 +91,29 @@ private struct Questions: View {
     @FocusState private var isTyping: Bool
     @State private var isSearching = false
     @State private var searchFailedFor: String?
+    @State private var foodPage: FoodPage?
 
     var body: some View {
+        switch foodPage {
+        case nil:
+            // Temporary, until the goals question is built. Every answer stays in setup.
+            if draft.step >= 7, let race = draft.race() {
+                RaceSavedView(book: RaceBook(race: race, foods: draft.foods), back: back)
+            } else { question }
+        case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
+        case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
+        case .check(let food, let isNew, let note):
+            FoodForm(food: food, isNew: isNew, note: note, back: { foodPage = isNew ? .add : nil }) { saved in
+                if let i = draft.foods.firstIndex(where: { $0.id == saved.id }) { draft.foods[i] = saved } else { draft.foods.append(saved) }
+                foodPage = nil
+            } delete: {
+                draft.foods.removeAll { $0.id == food.id }
+                foodPage = nil
+            }
+        }
+    }
+
+    private var question: some View {
         SetupPage(title: title, message: message, step: draft.step, back: back) {
             Group {
                 switch draft.step {
@@ -94,7 +121,8 @@ private struct Questions: View {
                 case 2: whenAndWhere
                 case 3: kind
                 case 4: tracking
-                default: reminder
+                case 5: reminder
+                default: FoodList(foods: $draft.foods) { foodPage = $0 }
                 }
             }
             .focused($isTyping)
@@ -105,16 +133,17 @@ private struct Questions: View {
             .buttonStyle(MainButton())
             .disabled(!draft.isAnswered(draft.step) || isSearching)
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { isTyping = false } }
-        }
     }
 
     private var title: String {
-        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?"][min(max(draft.step, 1), 5) - 1]
+        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?"][min(max(draft.step, 1), 6) - 1]
     }
     private var message: String? {
-        draft.step == 5 ? "The phone alerts you if nothing has been logged for this long." : nil
+        switch draft.step {
+        case 5: "The phone alerts you if nothing has been logged for this long."
+        case 6: "Add everything in your plan. Star your favorites."
+        default: nil
+        }
     }
 
     // MARK: Moving between questions
@@ -125,13 +154,12 @@ private struct Questions: View {
     }
 
     private func back() {
-        if draft.step > 1 { go(to: draft.step - 1) } else { isTyping = false; model.draft = nil }
+        if draft.step > 1 { go(to: draft.step - 1) } else { isTyping = false; model.leaveSetup() }
     }
 
     private func next() {
         isTyping = false
         if draft.step == 2 { return findTown() }
-        if draft.step >= 5 { return model.finishQuestions() }
         go(to: draft.step + 1)
     }
 

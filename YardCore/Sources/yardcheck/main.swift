@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import YardCore
 
@@ -217,6 +218,47 @@ check("a backyard loop is 4.17 miles or 6.71 km", km == 6.71 && draft.loopDistan
 draft.choose(.distance); draft.raceDistance = 100
 check("a distance race can have no loops", draft.isAnswered(3) && draft.race()?.loopMeters == nil && draft.race()?.format == .distance(meters: 160934.4))
 check("answers save and load unchanged", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)) == draft)
+
+// Barcodes and the food database. These are real answers, shortened.
+check("barcodes are checked for misreads", Barcode.clean("0850046337598") != nil && Barcode.clean("049000006346") != nil && Barcode.clean("0850046337589") == nil && Barcode.clean("12345") == nil && Barcode.clean("000000000000") == nil)
+check("small-package barcodes are expanded", Barcode.candidates("04252614") == ["042100005264"] && Barcode.candidates("0850046337598") == ["0850046337598"])
+func off(_ json: String) -> ScannedFood? { OpenFoodFacts.food(from: Data(json.utf8)) }
+let bpn = off(#"{"product":{"product_name":"BPN GO Gel","brands":"BPN","serving_size":"1 gel (41 g)","serving_quantity":41,"serving_quantity_unit":"g","nutriments":{"carbohydrates_serving":24,"energy-kcal_serving":100,"potassium_serving":0.145,"sodium_serving":0.11}}}"#)
+check("a gel is read in the right units, with caffeine not listed", bpn?.name == "BPN GO Gel" && bpn?.label == NutritionLabel([.carbs: 24, .calories: 100, .potassium: 145, .sodium: 110]))
+let coke = off(#"{"product":{"product_name":"Cola can","brands":"Coca-Cola","serving_size":"355ml","serving_quantity":"355","serving_quantity_unit":"ml","nutriments":{"carbohydrates_100g":10.9859154929577,"sodium_serving":45,"caffeine_serving":0.034}}}"#)
+check("impossible sodium in the database is thrown out", coke?.label == NutritionLabel([.carbs: 39, .caffeine: 34, .fluids: 355]) && coke?.name == "Coca-Cola Cola can")
+check("unknown products are reported as not found", off(#"{"code":"1","status":0}"#) == nil && off("oops") == nil)
+let gu = off(#"{"product":{"product_name":"Energy Gel","brands":"Gu","nutriments":{"carbohydrates_100g":68.75}}}"#)
+check("amounts per 100 g are never shown as per serving", gu?.label == NutritionLabel() && gu?.name == "Gu Energy Gel")
+
+// Nutrition label photos
+let rows = LabelReader.parse(rows: ["Serving size: 1 bar (22g)", "Calories", "90", "Calories from Fat 20", "Total Fat 2g 3%", "Sodium Omg 0%", "Total Carb. 17,5g 6%", "Includes 8g Added Sugars", "Potassium 1,200mg", "Caffeine <1mg"])
+check("tricky label text is read safely", rows.label == NutritionLabel([.calories: 90, .sodium: 0, .carbs: 17.5, .potassium: 1200]) && rows.serving == "1 bar (22g)")
+
+func labelPhoto(tilt: Double) -> CGImage {
+    let c = CGContext(data: nil, width: 900, height: 1100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    c.setFillColor(CGColor(red: 0.96, green: 0.95, blue: 0.93, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 900, height: 1100))
+    c.translateBy(x: 450, y: 550); c.rotate(by: tilt * .pi / 180); c.translateBy(x: -450, y: -550)
+    func draw(_ text: String, _ x: Double, _ y: Double, _ size: Double) {
+        let font = CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
+        c.textPosition = CGPoint(x: x, y: y); CTLineDraw(line, c)
+    }
+    draw("Nutrition Facts", 100, 960, 80); draw("Serving size", 100, 890, 36); draw("1 gel (32g)", 590, 890, 36)
+    draw("Calories", 100, 800, 60); draw("100", 680, 800, 80)
+    for (i, line) in [("Total Fat 0g", "0%"), ("Sodium 125mg", "5%"), ("Total Carbohydrate 22g", "8%"), ("Total Sugars 7g", ""), ("Protein 0g", ""), ("Potassium 40mg", "0%"), ("Caffeine 35mg", "")].enumerated() {
+        draw(line.0, 100, 710 - Double(i) * 70, 38); draw(line.1, 730, 710 - Double(i) * 70, 38)
+    }
+    return c.makeImage()!
+}
+let expected = NutritionLabel([.calories: 100, .sodium: 125, .carbs: 22, .potassium: 40, .caffeine: 35])
+let straight = try LabelReader.read(labelPhoto(tilt: 0)), tilted = try LabelReader.read(labelPhoto(tilt: 2))
+check("a printed label is read from a picture", straight.label == expected && straight.serving.contains("1 gel"))
+check("a slightly tilted label is read too", tilted.label == expected)
+if straight.label != expected || tilted.label != expected { print(straight, tilted) }
+
+draft.foods = [scanned]
+check("foods save with the other answers", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)).foods == [scanned] && scanned.neededForSuggestions == [.caffeine])
 
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

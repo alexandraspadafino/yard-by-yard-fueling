@@ -13,9 +13,76 @@ final class SetupTests: XCTestCase {
     }
 
     private func type(_ text: String, into field: String) {
-        app.textFields[field].tap()
+        // At the right edge, so the cursor goes after anything already there.
+        app.textFields[field].coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         app.textFields[field].typeText(text)
-        app.buttons["Done"].firstMatch.tap()
+        // The app's Done button, not the keyboard's own "done" key.
+        app.buttons.matching(NSPredicate(format: "label == 'Done'")).firstMatch.tap()
+    }
+
+    private func addBanana() {
+        app.buttons["Add a food"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Type it in'")).firstMatch.tap()
+        XCTAssertFalse(app.buttons["Save food"].isEnabled, "A food needs a name")
+        type("Banana", into: "Name")
+        type("27", into: "Carbs, g")
+        type("1", into: "Sodium, mg")
+        app.buttons["Save food"].tap()
+    }
+
+    func testTypingEditingAndDeletingFoods() {
+        app.launchArguments = ["-startFresh", "-startAtFoods"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Add a food"].waitForExistence(timeout: 10))
+        addBanana()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Banana' AND label CONTAINS '27 g carbs'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Add caffeine so it can be suggested"), "Missing caffeine is never treated as 0")
+
+        row.tap()
+        app.textFields["Caffeine, mg"].tap()
+        app.textFields["Caffeine, mg"].typeText("0")
+        snap("10 Edit food")
+        // Save with the keyboard still open: the last number must not be lost.
+        app.buttons["Save food"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(row.label.contains("so it can be suggested"))
+
+        app.buttons["Favorite: Banana"].tap()
+        XCTAssertTrue(app.buttons["Favorite: Banana"].isSelected)
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["Favorite: Banana"].waitForExistence(timeout: 10), "Foods are kept after closing the app")
+        XCTAssertTrue(app.buttons["Favorite: Banana"].isSelected)
+
+        row.tap()
+        app.swipeUp()
+        app.buttons["Delete food"].tap()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["What are you fueling with?"].waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
+    }
+
+    /// Needs internet: uses the real food database.
+    func testBarcodeLookup() {
+        app.launchArguments = ["-startFresh", "-startAtFoods"]
+        app.launch()
+        app.buttons["Add a food"].tap()
+        snap("11 Add a food")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scan the barcode'")).firstMatch.tap()
+        type("123", into: "Barcode number")
+        app.buttons["Look it up"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'look right'")).firstMatch.waitForExistence(timeout: 3))
+        type(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3) + "0850046337598", into: "Barcode number")
+        app.buttons["Look it up"].tap()
+        XCTAssertTrue(app.textFields["Carbs, g"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.textFields["Carbs, g"].value as? String, "24")
+        XCTAssertEqual(app.textFields["Sodium, mg"].value as? String, "110")
+        snap("12 Check the label")
+        app.buttons["Save food"].tap()
+        XCTAssertTrue(app.buttons["Favorite: BPN GO Gel"].waitForExistence(timeout: 5))
+        snap("13 Foods")
     }
 
     func testBackyardSetupAndReopening() {
@@ -57,12 +124,8 @@ final class SetupTests: XCTestCase {
         app.buttons["1 hour"].tap()
         snap("6 Reminder")
         app.buttons["Next"].tap()
-
-        XCTAssertTrue(app.staticTexts["Pine Hollow Backyard"].waitForExistence(timeout: 5))
-        snap("7 Saved")
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.staticTexts["Pine Hollow Backyard"].waitForExistence(timeout: 10), "The race is still there after reopening")
+        XCTAssertTrue(app.staticTexts["What are you fueling with?"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Next"].isEnabled, "The plan needs at least one food")
     }
 
     func testDistanceRaceInKilometers() {
@@ -82,6 +145,10 @@ final class SetupTests: XCTestCase {
         snap("8 Distance")
         app.buttons["Back"].tap()
         XCTAssertTrue(app.staticTexts["When and where?"].waitForExistence(timeout: 5))
+        app.buttons["Back"].tap()
+        app.buttons["Back"].tap()
+        app.buttons["I'm racing"].tap()
+        XCTAssertEqual(app.textFields["Race name"].value as? String, "River 50", "Going back to Welcome keeps the answers")
     }
 
     /// Needs internet: the town is looked up with Apple Maps.
@@ -99,6 +166,8 @@ final class SetupTests: XCTestCase {
         app.buttons["By loop"].tap()
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Want a reminder?"].waitForExistence(timeout: 5))
+        app.buttons["Next"].tap()
+        addBanana()
         app.buttons["Next"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Phoenix'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7:00'")).firstMatch.exists, "Shown in the race's own time")

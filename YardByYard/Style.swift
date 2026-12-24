@@ -113,18 +113,31 @@ struct Field<Content: View>: View {
     }
 }
 
+/// A number box that updates with every key, so nothing typed is lost if Save is tapped with the keyboard still open. Empty is nil.
 struct NumberField: View {
     @Environment(\.theme) private var theme
     let label: String
     var prompt = ""
     @Binding var value: Double?
+    @State private var text = ""
+
+    private static let separator = Locale.current.decimalSeparator ?? "."
+    private static func parse(_ text: String) -> Double? { Double(text.replacingOccurrences(of: separator, with: ".")) }
+    private static func show(_ value: Double?) -> String {
+        value?.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) ?? ""
+    }
 
     var body: some View {
         Field(label: label) {
-            TextField(label, value: $value, format: .number.precision(.fractionLength(0...2)),
-                      prompt: Text(prompt).foregroundStyle(Color(theme.cardMutedInk)))
+            TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(Color(theme.cardMutedInk)))
                 .keyboardType(.decimalPad)
                 .accessibilityLabel(label)
+                .onAppear { text = Self.show(value) }
+                .onChange(of: text) {
+                    let allowed = text.filter { $0.isNumber || String($0) == Self.separator }
+                    if allowed != text { text = allowed } else if Self.show(value) != text { value = Self.parse(text) }
+                }
+                .onChange(of: value) { if Self.parse(text) != value { text = Self.show(value) } }
         }
     }
 }

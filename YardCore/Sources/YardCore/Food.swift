@@ -62,14 +62,21 @@ public struct NutritionLabel: Codable, Equatable, Sendable {
 public struct Food: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public var name: String
+    /// What one serving is, such as "1 gel".
+    public var serving: String?
     /// Per serving. Empty when the crew typed a name and nutrition still has to be added.
     public var label: NutritionLabel
     public var isFavorite: Bool
     /// False for powders, pills and water, which come from the schedule and are never suggested as food.
     public var canSuggest: Bool
 
-    public init(id: UUID = UUID(), name: String, label: NutritionLabel = NutritionLabel(), isFavorite: Bool = false, canSuggest: Bool = true) {
-        self.id = id; self.name = name; self.label = label
+    public init(id: UUID = UUID(), name: String, serving: String? = nil, label: NutritionLabel = NutritionLabel(), isFavorite: Bool = false, canSuggest: Bool = true) {
+        self.id = id; self.name = name; self.serving = serving; self.label = label
         self.isFavorite = isFavorite; self.canSuggest = canSuggest
+    }
+
+    /// What must be filled in before the app can suggest this food. Empty when it's ready, or when it goes on a schedule.
+    public var neededForSuggestions: [Nutrient] {
+        canSuggest ? [.carbs, .sodium, .caffeine].filter { label[$0] == nil } : []
     }
 }

@@ -22,6 +22,13 @@ public struct RaceDraft: Codable, Equatable, Sendable {
     public var tracking: Tracking?
     public var reminderAfter: TimeInterval?
 
+    // Optional, so answers saved before foods existed still open.
+    private var addedFoods: [Food]?
+    public var foods: [Food] {
+        get { addedFoods ?? [] }
+        set { addedFoods = newValue }
+    }
+
     public init(start: DateComponents) { self.start = start }
 
     public mutating func choose(_ new: Kind) {
@@ -50,6 +57,7 @@ public struct RaceDraft: Codable, Equatable, Sendable {
             // A distance race may have no loops at all, such as a point-to-point course.
             return kind == .distance ? valid(raceDistance) && (loopDistance == nil || valid(loopDistance)) : valid(loopDistance)
         case 4: return tracking != nil
+        case 6: return !foods.isEmpty
         default: return true
         }
     }
