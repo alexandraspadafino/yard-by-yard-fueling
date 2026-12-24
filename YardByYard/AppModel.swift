@@ -8,6 +8,11 @@ final class AppModel {
     private struct Saved: Codable, Equatable {
         var draft: RaceDraft?
         var books: [RaceBook] = []
+        // Optional, so files saved before these existed still open.
+        /// The setup answers behind each race, for changing its plan later.
+        var setups: [UUID: RaceDraft]?
+        /// The race whose plan is being changed.
+        var changing: UUID?
     }
 
     private var saved = Saved() { didSet { if saved != oldValue { save() } } }
@@ -21,6 +26,9 @@ final class AppModel {
         set { saved.draft = newValue }
     }
     var books: [RaceBook] { saved.books }
+    /// The race being changed, or nil while setting up a new one.
+    var changingBook: RaceBook? { saved.changing.flatMap { id in saved.books.first { $0.id == id } } }
+    func hasPlan(_ book: RaceBook) -> Bool { saved.setups?[book.id] != nil }
 
     private let file: URL
 
@@ -91,4 +99,52 @@ final class AppModel {
 
     /// Back to Welcome. The answers are kept, and "I'm racing" picks them up again.
     func leaveSetup() { isInSetup = false }
+
+    /// "Looks right", or "Save changes" for a race that's already set up.
+    func finishSetup() {
+        guard let draft else { return }
+        var next = saved
+        let id: UUID
+        if let i = next.books.firstIndex(where: { $0.id == next.changing }) {
+            next.books[i].apply(draft)
+            id = next.books[i].id
+        } else {
+            guard let book = draft.book() else { return }
+            next.books.append(book)
+            id = book.id
+        }
+        next.setups = (next.setups ?? [:]).merging([id: draft]) { $1 }
+        next.draft = nil
+        next.changing = nil
+        saved = next
+    }
+
+    func changePlan(of book: RaceBook) {
+        guard draft == nil, var setup = saved.setups?[book.id] else { return }
+        setup.step = 10
+        isInSetup = true
+        var next = saved
+        next.draft = setup
+        next.changing = book.id
+        saved = next
+    }
+
+    func cancelChange() {
+        var next = saved
+        next.draft = nil
+        next.changing = nil
+        saved = next
+    }
+
+    func change(_ book: RaceBook, _ edit: (inout RaceBook) -> Void) {
+        guard let i = saved.books.firstIndex(where: { $0.id == book.id }) else { return }
+        edit(&saved.books[i])
+    }
+
+    func delete(_ book: RaceBook) {
+        var next = saved
+        next.books.removeAll { $0.id == book.id }
+        next.setups?[book.id] = nil
+        saved = next
+    }
 }

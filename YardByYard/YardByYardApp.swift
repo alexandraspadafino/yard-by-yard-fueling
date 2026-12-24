@@ -11,7 +11,7 @@ struct YardByYardApp: App {
                 if model.draft != nil, model.isInSetup {
                     SetupView().environment(\.theme, Theme(.midday))
                 } else if model.draft == nil, let book = model.books.last {
-                    RaceSavedView(book: book).environment(\.theme, Theme(.midday))
+                    if model.hasPlan(book) { RaceView(book: book) } else { RaceSavedView(book: book).environment(\.theme, Theme(.midday)) }
                 } else {
                     WelcomeView().environment(\.theme, Theme(.sunrise))
                 }

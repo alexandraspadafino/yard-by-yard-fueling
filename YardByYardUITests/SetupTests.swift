@@ -114,8 +114,65 @@ final class SetupTests: XCTestCase {
         XCTAssertTrue(app.buttons["See my plan"].waitForExistence(timeout: 5))
         XCTAssertFalse(text("only on loops 10-12").exists)
         app.buttons["See my plan"].tap()
-        XCTAssertTrue(text("Reviewing and editing").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Looks right"].waitForExistence(timeout: 5))
+    }
+
+    func testReviewStartAndChangeThePlan() {
+        app.launchArguments = ["-startFresh", "-startAtCaffeine"]
+        app.launch()
+        app.buttons["Add a time"].tap()
+        app.buttons["Save"].tap()
+        app.buttons["Next"].tap()
+        app.buttons["See my plan"].tap()
+        XCTAssertTrue(app.buttons["Looks right"].waitForExistence(timeout: 5))
         snap("21 Plan")
+
+        // Edit right on the page.
+        app.buttons["Edit Goals per loop"].tap()
+        app.buttons["More: Carbs, g"].tap()
+        app.buttons["Done editing Goals per loop"].tap()
+        XCTAssertTrue(text("80 g carbs, 500 mg sodium").waitForExistence(timeout: 3))
+        app.buttons["Edit Caffeine"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'More: '")).firstMatch.tap()
+        XCTAssertTrue(text("2 servings, 70 mg caffeine").waitForExistence(timeout: 3))
+        snap("22 Plan editing")
+        app.buttons["Done editing Caffeine"].tap()
+
+        // Race details open the questions and come back.
+        app.swipeUp()
+        app.buttons["Edit race details"].tap()
+        XCTAssertTrue(app.staticTexts["What's the race?"].waitForExistence(timeout: 5))
+        for _ in 1...4 { app.buttons["Next"].tap() }
+        app.buttons["Back to the plan"].tap()
+        app.buttons["Looks right"].tap()
+
+        XCTAssertTrue(app.buttons["Start race"].waitForExistence(timeout: 5))
+        XCTAssertTrue(text("Nothing to take on loop 1").exists)
+        snap("23 Start")
+        app.buttons["Start race"].tap()
+        // It's planned for tomorrow, so the app checks first.
+        app.buttons["Not yet"].tap()
+        app.buttons["Start race"].tap()
+        app.buttons["Start now"].tap()
+        XCTAssertTrue(app.buttons["Fix start time"].waitForExistence(timeout: 5))
+        snap("24 Under way")
+
+        app.terminate()
+        app.launchArguments = ["-atNight"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Fix start time"].waitForExistence(timeout: 10), "The race is still going after reopening")
+        snap("26 Night")
+        app.buttons["See or change the plan"].tap()
+        app.buttons["Edit Goals per loop"].tap()
+        app.buttons["Less: Carbs, g"].tap()
+        XCTAssertFalse(app.buttons["Edit race details"].exists, "Race details are fixed once it starts")
+        app.buttons["Save changes"].tap()
+        XCTAssertTrue(text("75 g carbs, 500 mg sodium").waitForExistence(timeout: 5))
+
+        app.buttons["Fix start time"].tap()
+        snap("25 Fix start")
+        app.buttons["The race hasn't started"].tap()
+        XCTAssertTrue(app.buttons["Start race"].waitForExistence(timeout: 5))
     }
 
     func testTypingEditingAndDeletingFoods() {

@@ -50,6 +50,9 @@ public struct Theme: Equatable, Sendable {
     public let line, trail, runner: RGB
     /// 1 at night, 0 in daylight. Fades the stars and headlamp.
     public let darkness: Double
+    /// 0 below the horizon, 1 at its highest. Places the sun in the sky.
+    public let sunHeight: Double
+    public var isDark: Bool { ink == Self.light }
 
     static let light = RGB(0xfffdfb), dark = RGB(0x1a0905)
 
@@ -125,6 +128,7 @@ public struct Theme: Equatable, Sendable {
         sun = c[0].luminance < 0.05 ? RGB(0xcdb5ff) : c[6].mixed(with: RGB(0xffffff), 0.1)
         trail = lightInk ? RGB(0xe2d3ff) : RGB(0xffffff)
         runner = lightInk ? RGB(0xfbf7ff) : RGB(0x2b0f2e)
+        sunHeight = smooth((m + h + 35) / 110) * (1 - smooth((m - h + 80) / 115))
         darkness = 1 - smooth((m + h + 60) / 60) * (1 - smooth((m - h) / 50))
     }
 

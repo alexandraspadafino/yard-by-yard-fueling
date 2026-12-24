@@ -93,13 +93,17 @@ private struct Questions: View {
     @State private var searchFailedFor: String?
     @State private var foodPage: FoodPage?
     @State private var planPage: PlanPage?
+    @State private var editing: PlanReview.Part?
+    /// The questions reopened from the plan review. The last one leads back to it.
+    @State private var reopened: ClosedRange<Int>?
 
     var body: some View {
         switch foodPage {
         case nil:
-            // Temporary, until the plan review is built. Every answer stays in setup.
-            if let planPage { planPageView(planPage) } else if draft.step >= 10, let book = draft.book() {
-                RaceSavedView(book: book, draft: draft, back: back)
+            if let planPage { planPageView(planPage) } else if draft.step >= 10 {
+                PlanReview(draft: $draft, editing: $editing, isChange: model.changingBook != nil, canEditRace: model.changingBook?.race.actualStart == nil,
+                           back: { if model.changingBook != nil { model.cancelChange() } else { back() } }, open: { planPage = $0 },
+                           editRace: { reopen(1...5) }, editFoods: { reopen(6...6) }, done: { model.finishSetup() })
             } else { question }
         case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
         case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
@@ -139,7 +143,7 @@ private struct Questions: View {
     }
 
     private var question: some View {
-        SetupPage(title: title, message: message, step: draft.step, back: back) {
+        SetupPage(title: title, message: message, step: reopened == nil ? draft.step : nil, back: back) {
             Group {
                 switch draft.step {
                 case 1: name
@@ -168,7 +172,7 @@ private struct Questions: View {
          "When do you want caffeine?", "Anything on a schedule?"][min(max(draft.step, 1), 9) - 1]
     }
     private var section: String { draft.section }
-    private var nextTitle: String { draft.step == 8 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 9 ? "See my plan" : "Next" }
+    private var nextTitle: String { reopened?.upperBound == draft.step ? "Back to the plan" : draft.step == 8 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 9 ? "See my plan" : "Next" }
     private var message: String? {
         switch draft.step {
         case 5: "The phone alerts you if nothing has been logged for this long."
@@ -187,13 +191,20 @@ private struct Questions: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) { draft.step = step }
     }
 
+    private func reopen(_ steps: ClosedRange<Int>) {
+        reopened = steps
+        draft.step = steps.lowerBound
+    }
+
     private func back() {
+        if reopened?.lowerBound == draft.step { reopened = nil; return go(to: 10) }
         if draft.step > 1 { go(to: draft.step - 1) } else { isTyping = false; model.leaveSetup() }
     }
 
     private func next() {
         isTyping = false
         if draft.step == 2 { return findTown() }
+        if reopened?.upperBound == draft.step { reopened = nil; return go(to: 10) }
         go(to: draft.step + 1)
     }
 

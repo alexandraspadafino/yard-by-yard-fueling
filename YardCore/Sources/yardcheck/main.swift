@@ -291,5 +291,24 @@ check("a caffeine time is flagged if the start moves past it", !moved.isAnswered
 full.removeFood(cola.id); full.removeFood(powder.id)
 check("deleting a food takes it out of the plan", full.caffeine.isEmpty && full.scheduled.isEmpty)
 
+// Race day
+var day = fullBook
+day.start(at: t0); day.start(at: t0 + 50)
+check("a second tap on Start race changes nothing", day.race.actualStart == t0 && day.canCancelStart)
+check("the start can be fixed, but not into the future", day.fixStart(to: t0 - 600, now: t0) && !day.fixStart(to: t0 + 60, now: t0) && day.race.start == t0 - 600)
+day.log.athleteIsIn(from: 1, at: t0 + 3000, device: "sam")
+check("the start can't move past the first arrival or be canceled after it", !day.fixStart(to: t0 + 3000, now: t0 + 4000) && !day.canCancelStart)
+day.log.log(gel.id, loop: 2, by: "Sam", device: "sam", at: t0 + 3010)
+var changed = full; changed.removeFood(gel.id); changed.name = "New name"; changed.carbGoal = 60
+let beforeChange = day
+day.apply(changed, phone: eastern)
+check("changing the plan mid-race keeps the log, start and eaten food", day.log == beforeChange.log && day.race == beforeChange.race && day.plan.goal(forLoop: 2)?.carbs == 60
+    && day.log.total(inLoop: 2, foods: day.foods).nutrients.carbs == 24 && day.foods[gel.id]?.canSuggest == false)
+var waiting = fullBook; waiting.apply(changed, phone: eastern)
+check("before the start, race details can change too", waiting.race.name == "New name" && waiting.id == fullBook.id)
+check("nudging an amount never reaches 0", Amount.servings(1).nudged(-1) == .servings(1) && Amount.servings(2).nudged(-1) == .servings(1) && Amount.nutrient(.sodium, 400).nudged(1) == .nutrient(.sodium, 450) && Amount.servings(0.5).nudged(-1) == .servings(0.5))
+let noTown = Race(name: "x", scheduledStart: t0, format: .backyard, tracking: .loop)
+check("without a town, the sky still follows the clock", (0..<96).map { Theme(noTown.sunClock(at: t0 + Double($0) * 900)).isDark }.filter { $0 }.count > 40)
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

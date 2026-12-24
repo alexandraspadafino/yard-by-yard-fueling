@@ -1,16 +1,14 @@
 import SwiftUI
 import YardCore
 
-/// Temporary last page. The plan review goes here next.
+/// For a race saved by an early version of the app, before plans existed.
 struct RaceSavedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     let book: RaceBook
-    var draft: RaceDraft?
-    var back: (() -> Void)?
 
     var body: some View {
-        SetupPage(title: book.race.name, message: "Saved on this phone. Reviewing and editing the whole plan on one page comes next.", back: back) {
+        SetupPage(title: book.race.name, message: "This race was saved before fueling plans existed. Set it up again to use it.") {
             VStack(spacing: 12) {
                 row("Start", start)
                 if let town = book.race.town { row("Town", town.name) }
@@ -21,20 +19,12 @@ struct RaceSavedView: View {
                 ForEach(book.plan.targets, id: \.startingLoop) { target in
                     row("Goals from \(book.race.tracking.section) \(target.startingLoop)", target.goal.text)
                 }
-                if let draft {
-                    ForEach(draft.scheduled) { item in
-                        if let food = book.foods[item.foodID] { row(food.name, item.text(food: food, section: draft.section)) }
-                    }
-                    ForEach(draft.sortedCaffeine) { pick in
-                        if let food = book.foods[pick.foodID] { row("Caffeine", "\(draft.timeText(pick)): \(food.name), \(servingsText(pick.servings))") }
-                    }
-                }
                 if !book.foods.isEmpty { row("Foods", "\(book.foods.count)") }
             }
             .padding(16)
             .background { RoundedRectangle(cornerRadius: 18).fill(Color(theme.card)).shadow(color: .black.opacity(0.07), radius: 9, y: 5) }
         } footer: {
-            if back == nil { Button("New race") { model.startSetup() }.buttonStyle(MainButton()) }
+            Button("New race") { model.startSetup() }.buttonStyle(MainButton())
         }
     }
 
