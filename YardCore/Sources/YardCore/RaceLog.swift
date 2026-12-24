@@ -117,11 +117,14 @@ public struct RaceLog: Codable, Equatable, Sendable {
             .sorted { ($0.loggedAt, $0.id.uuidString) < ($1.loggedAt, $1.id.uuidString) }
     }
 
-    /// Always added up from the entries, never stored. `missing` lists foods with no nutrition yet, so a total is never shown as complete when it isn't.
-    public func total(inLoop loop: Int, foods: [UUID: Food]) -> (nutrients: Nutrients, missing: Set<UUID>) {
-        var sum = Nutrients(), missing = Set<UUID>()
+    /// Always added up from the entries, never stored. `missing` lists, for each nutrient, the foods whose label doesn't give it,
+    /// so a total is never shown as complete when it isn't.
+    public func total(inLoop loop: Int, foods: [UUID: Food]) -> (nutrients: Nutrients, missing: [Nutrient: Set<UUID>]) {
+        var sum = Nutrients(), missing: [Nutrient: Set<UUID>] = [:]
         for entry in entries(inLoop: loop) {
-            if let n = foods[entry.foodID]?.nutrients { sum = sum + n * entry.amount } else { missing.insert(entry.foodID) }
+            let label = foods[entry.foodID]?.label ?? NutritionLabel()
+            sum = sum + label.known * entry.amount
+            for nutrient in label.notListed { missing[nutrient, default: []].insert(entry.foodID) }
         }
         return (sum, missing)
     }

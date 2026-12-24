@@ -25,10 +25,11 @@ public enum Suggester {
     ///   - covered: already logged this loop, plus scheduled items still to come.
     ///   - recent: foods eaten in the last three loops, newest first.
     /// Foods with caffeine are left out. They come up only at the athlete's caffeine times.
+    /// So are foods whose label doesn't list carbs, sodium or caffeine, because the app can't tell if they fit.
     public static func suggest(foods: [Food], goal: LoopGoal, covered: Nutrients, recent: [[UUID: Int]] = [], limit: Int = 9) -> [Suggestion] {
         let carbsNeeded = goal.carbs - covered.carbs, sodiumNeeded = goal.sodium - covered.sodium
         guard carbsNeeded >= 8, limit > 0 else { return [] }
-        let pool = foods.filter { $0.canSuggest && ($0.nutrients?.carbs ?? 0) > 0 && $0.nutrients?.caffeine == 0 }
+        let pool = foods.filter { $0.canSuggest && ($0.label[.carbs] ?? 0) > 0 && $0.label[.sodium] != nil && $0.label[.caffeine] == 0 }
             .sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
         let favorites = Set(pool.filter(\.isFavorite).map(\.id))
         let tired = recent.count > 1 ? Set(recent[0].keys).intersection(recent[1].keys) : []
@@ -55,7 +56,7 @@ public enum Suggester {
             for n in 0...(min(3, maxItems - count)) {
                 var next = servings
                 if n > 0 { next[food.id] = n }
-                build(index + 1, next, sum + food.nutrients! * Double(n), count + n)
+                build(index + 1, next, sum + food.label.known * Double(n), count + n)
             }
         }
         build(0, [:], Nutrients(), 0)

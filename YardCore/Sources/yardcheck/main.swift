@@ -4,13 +4,18 @@ import YardCore
 var failures = 0, checks = 0
 func check(_ name: String, _ ok: Bool) { checks += 1; if !ok { failures += 1 }; print(ok ? "ok    " : "FAIL  ", name) }
 
-let gel = Food(name: "Gel", nutrients: Nutrients(carbs: 24, sodium: 110), isFavorite: true)
-let treat = Food(name: "Treat", nutrients: Nutrients(carbs: 17, sodium: 105))
-let fruit = Food(name: "Fruit snacks", nutrients: Nutrients(carbs: 19, sodium: 35))
-let pretzel = Food(name: "Pretzels", nutrients: Nutrients(carbs: 23, sodium: 320))
-let banana = Food(name: "Banana", nutrients: Nutrients(carbs: 27, sodium: 1))
-let cola = Food(name: "Cola", nutrients: Nutrients(carbs: 39, sodium: 45, caffeine: 34))
-let mystery = Food(name: "Quesadilla", nutrients: nil)
+/// A complete label: anything not given is a real 0.
+func listed(carbs: Double = 0, sodium: Double = 0, caffeine: Double = 0, fluids: Double = 0) -> NutritionLabel {
+    NutritionLabel([.carbs: carbs, .sodium: sodium, .caffeine: caffeine, .calories: carbs * 4, .potassium: 0, .magnesium: 0, .fluids: fluids])
+}
+
+let gel = Food(name: "Gel", label: listed(carbs: 24, sodium: 110), isFavorite: true)
+let treat = Food(name: "Treat", label: listed(carbs: 17, sodium: 105))
+let fruit = Food(name: "Fruit snacks", label: listed(carbs: 19, sodium: 35))
+let pretzel = Food(name: "Pretzels", label: listed(carbs: 23, sodium: 320))
+let banana = Food(name: "Banana", label: listed(carbs: 27, sodium: 1))
+let cola = Food(name: "Cola", label: listed(carbs: 39, sodium: 45, caffeine: 34))
+let mystery = Food(name: "Quesadilla")
 let all = [gel, treat, fruit, pretzel, banana, cola, mystery]
 let foods = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -83,7 +88,7 @@ check("300 random three-phone races: no entry lost", kept)
 let restored = try JSONDecoder().decode(RaceLog.self, from: JSONEncoder().encode(before))
 check("log saves and loads unchanged", restored == before)
 one.log(mystery.id, loop: 2, by: "Sam", device: "sam", at: t0 + 80)
-check("missing nutrition is reported", one.total(inLoop: 2, foods: foods).missing == [mystery.id])
+check("missing nutrition is reported", one.total(inLoop: 2, foods: foods).missing[.carbs] == [mystery.id])
 check("bad amounts are refused", one.log(gel.id, amount: 0, loop: 2, by: "Sam", device: "sam", at: t0) == nil && one.log(gel.id, amount: .nan, loop: 2, by: "Sam", device: "sam", at: t0) == nil)
 
 // Suggestions over 24 loops: carb powder and a sodium pill on even loops, electrolytes on odd loops.
@@ -115,8 +120,74 @@ for f in [gel, treat, fruit, pretzel, banana] {
     check("\(f.name): starred at least as often as unstarred", n >= plain.count[f.name] ?? 0)
 }
 check("nothing suggested when carbs are covered", Suggester.suggest(foods: all, goal: goal, covered: Nutrients(carbs: 70)).isEmpty)
-let many = (0..<30).map { Food(name: "Food \($0)", nutrients: Nutrients(carbs: Double(12 + $0), sodium: Double($0 * 13))) }
+let many = (0..<30).map { Food(name: "Food \($0)", label: listed(carbs: Double(12 + $0), sodium: Double($0 * 13))) }
 let clock = Date(); _ = Suggester.suggest(foods: many, goal: goal, covered: Nutrients()); let took = Date().timeIntervalSince(clock)
 print("       30 foods took \(String(format: "%.2f", took)) seconds in a debug build")
+
+// Nutrition that isn't on the label
+var scanned = Food(name: "Scanned gel", label: listed(carbs: 25, sodium: 100)); scanned.label[.caffeine] = nil
+check("a food with caffeine not listed is never suggested", Suggester.suggest(foods: [scanned], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty)
+var withScan = RaceLog(); withScan.log(scanned.id, loop: 2, by: "Sam", device: "sam", at: t0)
+let scanTotal = withScan.total(inLoop: 2, foods: [scanned.id: scanned])
+check("its total says only caffeine is missing", scanTotal.missing == [.caffeine: [scanned.id]] && scanTotal.nutrients.carbs == 25)
+
+// The plan, in a backyard race
+let hour = 3600.0
+let pill = Food(name: "Sodium pill", label: listed(sodium: 200), canSuggest: false)
+let powder = Food(name: "Carb powder", label: listed(carbs: 25), canSuggest: false)
+let plan = FuelingPlan(
+    targets: [LoopTarget(goal: LoopGoal(carbs: 75, sodium: 500)), LoopTarget(startingLoop: 10, goal: LoopGoal(carbs: 60, sodium: 600))],
+    scheduled: [ScheduledItem(foodID: pill.id, amount: .nutrient(.sodium, 400), frequency: .everyHours(2, startingHour: 1), place: .atStop),
+                ScheduledItem(foodID: powder.id, amount: .servings(1), frequency: .everyLoops(3, startingLoop: 2), place: .carried),
+                ScheduledItem(foodID: powder.id, amount: .servings(2), frequency: .onlyLoops([1, 4]), place: .carried)],
+    caffeine: [CaffeineTime(at: t0 + 3.5 * hour, foodID: cola.id, servings: 1), CaffeineTime(at: t0 + 0.5 * hour, foodID: cola.id, servings: 1)])
+var yard = RaceBook(race: Race(name: "Yard", scheduledStart: t0, format: .backyard, tracking: .loop), foods: all + [pill, powder], plan: plan)
+func servings(_ book: RaceBook, _ food: Food, _ loops: ClosedRange<Int>) -> [Double] {
+    loops.map { l in book.due(inLoop: l).filter { $0.foodID == food.id }.reduce(0) { $0 + ($1.servings ?? 0) } }
+}
+check("nothing is planned for loop 1", yard.due(inLoop: 1).isEmpty && plan.goal(forLoop: 1) == nil && yard.suggestions(forLoop: 1).isEmpty)
+check("goals change from the chosen loop", plan.goal(forLoop: 9)?.carbs == 75 && plan.goal(forLoop: 10)?.carbs == 60 && plan.goal(forLoop: 40)?.carbs == 60)
+check("every 2 hours lands on every other yard, and mg become servings", servings(yard, pill, 1...7) == [0, 2, 0, 2, 0, 2, 0])
+check("every 3 loops, plus chosen loops", servings(yard, powder, 1...8) == [0, 1, 0, 2, 1, 0, 0, 1])
+check("caffeine comes up only in the loop with its clock time", servings(yard, cola, 1...6) == [0, 0, 0, 1, 0, 0])
+check("the race needs goals before it can start", plan.isReady && !FuelingPlan().isReady && !FuelingPlan(targets: [LoopTarget(startingLoop: 3, goal: goal)]).isReady)
+
+yard.log.athleteIsIn(from: 1, at: t0 + 3000, device: "sam")
+check("food due later in the loop is counted before suggesting", yard.covered(inLoop: 2).carbs == 25 && yard.covered(inLoop: 2).sodium == 400)
+let firstIdea = yard.suggestions(forLoop: 2).first
+check("suggestions fill only the rest of the goal", firstIdea.map { abs($0.adds.carbs - 50) <= 10 } == true)
+yard.log.log(pill.id, amount: 2, loop: 2, by: "Sam", device: "sam", at: t0 + 3010)
+check("logging a scheduled item doesn't count it twice", yard.covered(inLoop: 2).sodium == 400 && yard.stillDue(inLoop: 2).map(\.foodID) == [powder.id])
+for (id, n) in firstIdea?.servings ?? [:] { yard.log.log(id, amount: Double(n), loop: 2, by: "Sam", device: "sam", at: t0 + 3020) }
+yard.log.athleteIsIn(from: 2, at: t0 + 6600, device: "sam")
+check("the next loop suggests something different", yard.suggestions(forLoop: 3).first.map { $0.servings != firstIdea?.servings } == true)
+
+// Hourly items when loops aren't an hour long: none skipped, none doubled
+var hourlyOK = true
+for _ in 0..<500 {
+    var book = RaceBook(race: Race(name: "100", scheduledStart: t0, format: .distance(meters: 160_934), tracking: .aidStation), foods: [pill],
+                        plan: FuelingPlan(scheduled: [ScheduledItem(foodID: pill.id, amount: .servings(1), frequency: .everyHours(1, startingHour: 2), place: .carried)]))
+    var at = 0.0
+    for l in 1...15 { at += Double.random(in: 0.3...3) * hour; book.log.athleteIsIn(from: l, at: t0 + at, device: "sam") }
+    let windows = (2...16).compactMap { book.window(forLoop: $0) }
+    let given = servings(book, pill, 2...16).reduce(0, +)
+    let from = windows[0].lowerBound / hour, to = windows[14].upperBound / hour
+    let expected = Double((1...100).filter { Double($0) >= from && Double($0) < to }.count)
+    hourlyOK = hourlyOK && windows.count == 15 && zip(windows, windows.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound } && given == expected
+}
+check("500 random trail races: no hourly item skipped or sent twice", hourlyOK)
+let timed = RaceBook(race: Race(name: "24h", scheduledStart: t0, format: .fixedTime(hours: 24), tracking: .time(hours: 2)))
+check("time tracking moves on by the clock", timed.currentLoop(at: t0 - 60) == 1 && timed.currentLoop(at: t0 + 1.9 * hour) == 1 && timed.currentLoop(at: t0 + 2 * hour) == 2)
+check("race saves and loads unchanged", try JSONDecoder().decode(RaceBook.self, from: JSONEncoder().encode(yard)) == yard)
+
+// Light: New York on December 24, 2026. Sunrise 7:18 am and sunset 4:33 pm Eastern.
+let iso = ISO8601DateFormatter()
+func newYork(_ s: String) -> Double { Sky.sunElevation(at: iso.date(from: s)!, latitude: 40.7128, longitude: -74.006) }
+print(String(format: "       sun at sunrise %.2f, sunset %.2f, noon %.2f degrees", newYork("2026-12-24T12:18:00Z"), newYork("2026-12-24T21:33:00Z"), newYork("2026-12-24T16:56:00Z")))
+check("sunrise and sunset match New York to within a few minutes", abs(newYork("2026-12-24T12:18:00Z") + 0.83) < 0.5 && abs(newYork("2026-12-24T21:33:00Z") + 0.83) < 0.5)
+let mixes = stride(from: -30.0, through: 60, by: 0.1).map { Sky.mix(sunElevation: $0) }
+check("colors blend with no sudden switch", mixes.allSatisfy { abs($0.night + $0.twilight + $0.day - 1) < 1e-9 }
+    && zip(mixes, mixes.dropFirst()).allSatisfy { abs($0.night - $1.night) < 0.02 && abs($0.twilight - $1.twilight) < 0.02 && abs($0.day - $1.day) < 0.02 })
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)
