@@ -1,0 +1,139 @@
+import Foundation
+
+/// Orders changes made on different phones without trusting their clocks.
+/// The counter goes up with every change a phone makes or receives; the device ID breaks ties.
+public struct Stamp: Codable, Comparable, Hashable, Sendable {
+    public var counter: Int
+    public var device: String
+    public init(counter: Int, device: String) { self.counter = counter; self.device = device }
+    public static func < (a: Stamp, b: Stamp) -> Bool {
+        a.counter != b.counter ? a.counter < b.counter : a.device < b.device
+    }
+}
+
+public struct Entry: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let loop: Int
+    public let foodID: UUID
+    public var amount: Double
+    public let loggedAt: Date
+    public let loggedBy: String
+    /// Deleted entries are kept and marked, so another phone cannot bring them back.
+    public var isDeleted: Bool
+    public var stamp: Stamp
+}
+
+public struct Arrival: Codable, Equatable, Sendable {
+    public var at: Date
+    public var isUndone: Bool
+    public var stamp: Stamp
+}
+
+/// Two entries that might be the same food logged by two people.
+public struct PossibleDuplicate: Equatable, Sendable {
+    public let first: Entry
+    public let second: Entry
+}
+
+/// Everything logged in a race. Each phone has its own copy, and merging copies in any order gives the same result.
+public struct RaceLog: Codable, Equatable, Sendable {
+    public private(set) var entries: [UUID: Entry] = [:]
+    /// Keyed by the loop that ended, so two "Athlete is in" taps for one arrival are one record.
+    public private(set) var arrivals: [Int: Arrival] = [:]
+
+    public init() {}
+
+    private var highestCounter: Int {
+        max(entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
+    }
+
+    private func nextStamp(_ device: String) -> Stamp { Stamp(counter: highestCounter + 1, device: device) }
+
+    // MARK: Changes on this phone
+
+    @discardableResult
+    public mutating func log(_ foodID: UUID, amount: Double = 1, loop: Int, by person: String,
+                             device: String, at date: Date, id: UUID = UUID()) -> UUID? {
+        guard amount > 0, amount.isFinite, loop >= 1, entries[id] == nil else { return nil }
+        entries[id] = Entry(id: id, loop: loop, foodID: foodID, amount: amount, loggedAt: date,
+                            loggedBy: person, isDeleted: false, stamp: nextStamp(device))
+        return id
+    }
+
+    @discardableResult
+    public mutating func correct(_ id: UUID, amount: Double, device: String) -> Bool {
+        guard amount > 0, amount.isFinite, var entry = entries[id], !entry.isDeleted else { return false }
+        entry.amount = amount
+        entry.stamp = nextStamp(device)
+        entries[id] = entry
+        return true
+    }
+
+    @discardableResult
+    public mutating func delete(_ id: UUID, device: String) -> Bool {
+        guard var entry = entries[id], !entry.isDeleted else { return false }
+        entry.isDeleted = true
+        entry.stamp = nextStamp(device)
+        entries[id] = entry
+        return true
+    }
+
+    /// Marks the athlete in from `loop`. The screen passes the loop it is showing, so a late second tap changes nothing.
+    @discardableResult
+    public mutating func athleteIsIn(from loop: Int, at date: Date, device: String) -> Bool {
+        guard loop == currentLoop else { return false }
+        arrivals[loop] = Arrival(at: date, isUndone: false, stamp: nextStamp(device))
+        return true
+    }
+
+    @discardableResult
+    public mutating func undoArrival(from loop: Int, device: String) -> Bool {
+        guard loop == currentLoop - 1, var arrival = arrivals[loop] else { return false }
+        arrival.isUndone = true
+        arrival.stamp = nextStamp(device)
+        arrivals[loop] = arrival
+        return true
+    }
+
+    // MARK: Syncing
+
+    /// Adds another phone's changes. Nothing logged on either phone is lost. If both changed the same record, the later change is kept.
+    public mutating func merge(_ other: RaceLog) {
+        entries.merge(other.entries) { $0.stamp >= $1.stamp ? $0 : $1 }
+        arrivals.merge(other.arrivals) { $0.stamp >= $1.stamp ? $0 : $1 }
+    }
+
+    // MARK: Reading
+
+    /// The loop being run, or about to start. Loop 1 until the first arrival.
+    public var currentLoop: Int {
+        var loop = 1
+        while let arrival = arrivals[loop], !arrival.isUndone { loop += 1 }
+        return loop
+    }
+
+    public func entries(inLoop loop: Int) -> [Entry] {
+        entries.values.filter { $0.loop == loop && !$0.isDeleted }
+            .sorted { ($0.loggedAt, $0.id.uuidString) < ($1.loggedAt, $1.id.uuidString) }
+    }
+
+    /// Always added up from the entries, never stored. `missing` lists foods with no nutrition yet, so a total is never shown as complete when it isn't.
+    public func total(inLoop loop: Int, foods: [UUID: Food]) -> (nutrients: Nutrients, missing: Set<UUID>) {
+        var sum = Nutrients(), missing = Set<UUID>()
+        for entry in entries(inLoop: loop) {
+            if let n = foods[entry.foodID]?.nutrients { sum = sum + n * entry.amount } else { missing.insert(entry.foodID) }
+        }
+        return (sum, missing)
+    }
+
+    /// The same food in the same loop from two different people, close together. The app asks; it never removes one by itself.
+    public func possibleDuplicates(inLoop loop: Int, within seconds: TimeInterval = 180) -> [PossibleDuplicate] {
+        let list = entries(inLoop: loop)
+        return list.indices.flatMap { i in
+            list[(i + 1)...].filter {
+                $0.foodID == list[i].foodID && $0.loggedBy != list[i].loggedBy
+                    && $0.loggedAt.timeIntervalSince(list[i].loggedAt) <= seconds
+            }.map { PossibleDuplicate(first: list[i], second: $0) }
+        }
+    }
+}
