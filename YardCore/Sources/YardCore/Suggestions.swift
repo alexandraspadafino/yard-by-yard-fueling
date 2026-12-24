@@ -3,6 +3,8 @@ import Foundation
 public struct LoopGoal: Codable, Equatable, Sendable {
     public var carbs, sodium: Double
     public init(carbs: Double, sodium: Double) { self.carbs = carbs; self.sodium = sodium }
+    /// Only catches typing mistakes. It says nothing about how much anyone should have.
+    public var isValid: Bool { carbs > 0 && carbs <= 1000 && sodium >= 0 && sodium <= 10_000 }
 }
 
 public struct Suggestion: Equatable, Sendable {

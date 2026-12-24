@@ -40,6 +40,16 @@ final class AppModel {
             draft?.step = 6
             return
         }
+        if CommandLine.arguments.contains("-startAtGoals") {
+            startSetup()
+            draft?.name = "Pine Hollow Backyard"
+            draft?.choose(.backyard)
+            draft?.tracking = .loop
+            draft?.foods = [("BPN Go Gel", 24, 110, true), ("Rice Krispies Treat", 17, 105, false), ("Fruit snacks", 19, 35, false), ("Pretzel bag", 23, 320, false), ("Banana", 27, 1, false)]
+                .map { Food(name: $0.0, label: NutritionLabel([.carbs: $0.1, .sodium: $0.2, .caffeine: 0]), isFavorite: $0.3) }
+            draft?.step = 7
+            return
+        }
         #endif
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {

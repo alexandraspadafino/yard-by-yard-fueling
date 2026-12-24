@@ -30,6 +30,36 @@ final class SetupTests: XCTestCase {
         app.buttons["Save food"].tap()
     }
 
+    func testGoals() {
+        app.launchArguments = ["-startFresh", "-startAtGoals"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["How much per loop?"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Next"].isEnabled, "The athlete has to set the goals")
+        snap("14 Goals empty")
+        type("70", into: "Carbs, g")
+        app.buttons["More: Carbs, g"].tap()
+        XCTAssertEqual(app.textFields["Carbs, g"].value as? String, "75")
+        type("500", into: "Sodium, mg")
+        let idea = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS ' g carbs, ' AND label CONTAINS ' mg sodium'")).firstMatch
+        XCTAssertTrue(idea.waitForExistence(timeout: 5), "Ideas from the athlete's own foods")
+        snap("15 Goals")
+
+        app.buttons["Change it from a later loop"].tap()
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "A starting loop is needed")
+        type("12", into: "Starting with loop")
+        app.buttons["Less: Carbs, g"].tap()
+        snap("16 Later goals")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["From loop 12: 70 g carbs, 500 mg sodium"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["From loop 12: 70 g carbs, 500 mg sodium"].waitForExistence(timeout: 10), "Goals are kept after closing the app")
+        app.buttons["Next"].tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Goals from loop 12'")).firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testTypingEditingAndDeletingFoods() {
         app.launchArguments = ["-startFresh", "-startAtFoods"]
         app.launch()
@@ -168,6 +198,9 @@ final class SetupTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Want a reminder?"].waitForExistence(timeout: 5))
         app.buttons["Next"].tap()
         addBanana()
+        app.buttons["Next"].tap()
+        type("60", into: "Carbs, g")
+        type("400", into: "Sodium, mg")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Phoenix'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7:00'")).firstMatch.exists, "Shown in the race's own time")

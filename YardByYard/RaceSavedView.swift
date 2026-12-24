@@ -1,7 +1,7 @@
 import SwiftUI
 import YardCore
 
-/// Temporary last page. The goals question goes here next.
+/// Temporary last page. The caffeine question goes here next.
 struct RaceSavedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
@@ -9,7 +9,7 @@ struct RaceSavedView: View {
     var back: (() -> Void)?
 
     var body: some View {
-        SetupPage(title: book.race.name, message: "Saved on this phone. Goals per loop come next.", back: back) {
+        SetupPage(title: book.race.name, message: "Saved on this phone. Caffeine times come next.", back: back) {
             VStack(spacing: 12) {
                 row("Start", start)
                 if let town = book.race.town { row("Town", town.name) }
@@ -17,6 +17,9 @@ struct RaceSavedView: View {
                 if let loop = book.race.loopMeters { row("Each loop", distance(loop)) }
                 row("Track", tracking)
                 row("Reminder", book.race.reminderAfter.map { $0 < 3600 ? "\(Int($0 / 60)) minutes" : $0 == 3600 ? "1 hour" : "\(Int($0 / 3600)) hours" } ?? "None")
+                ForEach(book.plan.targets, id: \.startingLoop) { target in
+                    row("Goals from \(book.race.tracking.section) \(target.startingLoop)", target.goal.text)
+                }
                 if !book.foods.isEmpty { row("Foods", "\(book.foods.count)") }
             }
             .padding(16)

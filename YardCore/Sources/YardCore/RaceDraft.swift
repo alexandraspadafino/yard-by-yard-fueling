@@ -29,6 +29,20 @@ public struct RaceDraft: Codable, Equatable, Sendable {
         set { addedFoods = newValue }
     }
 
+    /// Goals for each loop from loop 2. Empty until the athlete sets them, because the app never recommends a number.
+    public var carbGoal, sodiumGoal: Double?
+    public var laterTarget: LoopTarget?
+
+    public var goal: LoopGoal? {
+        guard let carbGoal, let sodiumGoal else { return nil }
+        let goal = LoopGoal(carbs: carbGoal, sodium: sodiumGoal)
+        return goal.isValid ? goal : nil
+    }
+
+    public var plan: FuelingPlan {
+        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [$0] } ?? []) } ?? [])
+    }
+
     public init(start: DateComponents) { self.start = start }
 
     public mutating func choose(_ new: Kind) {
@@ -58,6 +72,7 @@ public struct RaceDraft: Codable, Equatable, Sendable {
             return kind == .distance ? valid(raceDistance) && (loopDistance == nil || valid(loopDistance)) : valid(loopDistance)
         case 4: return tracking != nil
         case 6: return !foods.isEmpty
+        case 7: return goal != nil
         default: return true
         }
     }

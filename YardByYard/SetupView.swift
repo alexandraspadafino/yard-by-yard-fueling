@@ -92,13 +92,16 @@ private struct Questions: View {
     @State private var isSearching = false
     @State private var searchFailedFor: String?
     @State private var foodPage: FoodPage?
+    @State private var showsLaterGoals = false
 
     var body: some View {
         switch foodPage {
         case nil:
-            // Temporary, until the goals question is built. Every answer stays in setup.
-            if draft.step >= 7, let race = draft.race() {
-                RaceSavedView(book: RaceBook(race: race, foods: draft.foods), back: back)
+            // Temporary, until the caffeine question is built. Every answer stays in setup.
+            if showsLaterGoals {
+                LaterGoalsPage(draft: draft, back: { showsLaterGoals = false }) { draft.laterTarget = $0; showsLaterGoals = false }
+            } else if draft.step >= 8, let race = draft.race() {
+                RaceSavedView(book: RaceBook(race: race, foods: draft.foods, plan: draft.plan), back: back)
             } else { question }
         case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
         case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
@@ -122,7 +125,8 @@ private struct Questions: View {
                 case 3: kind
                 case 4: tracking
                 case 5: reminder
-                default: FoodList(foods: $draft.foods) { foodPage = $0 }
+                case 6: FoodList(foods: $draft.foods) { foodPage = $0 }
+                default: GoalsQuestion(draft: $draft) { isTyping = false; showsLaterGoals = true }
                 }
             }
             .focused($isTyping)
@@ -136,12 +140,14 @@ private struct Questions: View {
     }
 
     private var title: String {
-        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?"][min(max(draft.step, 1), 6) - 1]
+        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?", "How much per \(section)?"][min(max(draft.step, 1), 7) - 1]
     }
+    private var section: String { draft.tracking?.section ?? "loop" }
     private var message: String? {
         switch draft.step {
         case 5: "The phone alerts you if nothing has been logged for this long."
         case 6: "Add everything in your plan. Star your favorites."
+        case 7: "Your goals, starting with \(section) 2."
         default: nil
         }
     }

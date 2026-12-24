@@ -21,7 +21,17 @@ public enum Tracking: Codable, Equatable, Sendable {
     case loop
     case aidStation
     case time(hours: Double)
+    /// Shown as one total, with goals and schedules by the hour.
     case noSplit
+
+    /// What one section is called on screen.
+    public var section: String {
+        switch self {
+        case .loop: "loop"
+        case .aidStation: "stop"
+        case .time, .noSplit: "hour"
+        }
+    }
 }
 
 public struct Race: Codable, Equatable, Identifiable, Sendable {
@@ -138,6 +148,6 @@ public struct FuelingPlan: Codable, Equatable, Sendable {
     /// The race can't start without goals from loop 2. The schedule and caffeine may be left empty.
     public var isReady: Bool {
         guard let first = goal(forLoop: 2) else { return false }
-        return ([first] + targets.map(\.goal)).allSatisfy { $0.carbs > 0 && $0.carbs.isFinite && $0.sodium >= 0 && $0.sodium.isFinite }
+        return ([first] + targets.map(\.goal)).allSatisfy(\.isValid)
     }
 }

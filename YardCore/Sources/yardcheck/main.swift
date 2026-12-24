@@ -260,5 +260,12 @@ if straight.label != expected || tilted.label != expected { print(straight, tilt
 draft.foods = [scanned]
 check("foods save with the other answers", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)).foods == [scanned] && scanned.neededForSuggestions == [.caffeine])
 
+check("goals start empty and must be set", draft.carbGoal == nil && draft.sodiumGoal == nil && !draft.isAnswered(7) && !draft.plan.isReady)
+draft.carbGoal = 75; draft.sodiumGoal = 500
+draft.laterTarget = LoopTarget(startingLoop: 12, goal: LoopGoal(carbs: 60, sodium: 500))
+check("setup goals become the race plan", draft.isAnswered(7) && draft.plan.isReady && draft.plan.goal(forLoop: 1) == nil && draft.plan.goal(forLoop: 11)?.carbs == 75 && draft.plan.goal(forLoop: 12)?.carbs == 60)
+draft.carbGoal = 0
+check("impossible goals are refused", !draft.isAnswered(7))
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

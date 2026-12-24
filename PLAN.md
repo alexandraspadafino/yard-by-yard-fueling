@@ -103,6 +103,8 @@ Simplified on December 24, 2026. This screen must stay simple: crew uses it tire
 - Nothing is planned for loop 1. It has no targets, scheduled items, suggestions or "carry" list. Fueling starts when the athlete comes in from loop 1, and schedules can start at loop or hour 2 at the earliest. Anything eaten on loop 1 can still be logged. For aid station or time tracking, the same applies to the first section.
 - Every log can be undone.
 - The race can start with no crew. The athlete can log alone.
+- With **No split**, goals and schedules work per hour, and the totals show the race so far. Decided December 24, 2026.
+- Goals start empty in setup, so the app never seems to recommend a number.
 - When tracking by time or with no split, the race screen has a **Log food** button in place of **Athlete is in**.
 - The app works out sunrise and sunset from the race's town, so colors change on time without signal or location tracking. A setting keeps day or night colors on.
 - Everything logged after "Athlete is in" counts toward the loop shown on the screen, which is the one about to start. Scheduled items, carried or not, are logged together when they are handed over. If the athlete doesn't finish something, crew corrects it in the Log.
