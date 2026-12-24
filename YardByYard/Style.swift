@@ -21,6 +21,7 @@ extension Font {
 }
 
 struct MainButton: ButtonStyle {
+    var onCard = false
     @Environment(\.theme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
@@ -28,21 +29,23 @@ struct MainButton: ButtonStyle {
             .font(.yard(16, bold: true))
             .frame(maxWidth: .infinity, minHeight: 58)
             .padding(.horizontal, 8)
-            .foregroundStyle(Color(theme.onButton))
-            .background(Color(theme.button), in: .rect(cornerRadius: 18))
+            .foregroundStyle(Color(onCard ? theme.onAccent : theme.onButton))
+            .background(Color(onCard ? theme.accent : theme.button), in: .rect(cornerRadius: 18))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
     }
 }
 
 struct OutlineButton: ButtonStyle {
+    var onCard = false
     @Environment(\.theme) private var theme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.yard(15, bold: true))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .padding(.horizontal, 8)
-            .foregroundStyle(Color(theme.ink))
-            .background(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(theme.ink), lineWidth: 2))
+            .foregroundStyle(Color(onCard ? theme.cardInk : theme.ink))
+            .background(RoundedRectangle(cornerRadius: 18).strokeBorder(Color(onCard ? theme.cardInk : theme.ink), lineWidth: 2))
             .contentShape(.rect)
             .opacity(configuration.isPressed ? 0.6 : 1)
     }

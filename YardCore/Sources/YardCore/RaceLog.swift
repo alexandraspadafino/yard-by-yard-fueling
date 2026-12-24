@@ -41,10 +41,14 @@ public struct RaceLog: Codable, Equatable, Sendable {
     /// Keyed by the loop that ended, so two "Athlete is in" taps for one arrival are one record.
     public private(set) var arrivals: [Int: Arrival] = [:]
 
+    // Optional, so races saved before notes existed still open.
+    private var savedNotes: [UUID: Note]?
+    private var allNotes: [UUID: Note] { savedNotes ?? [:] }
+
     public init() {}
 
     private var highestCounter: Int {
-        max(entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
+        max(allNotes.values.map(\.stamp.counter).max() ?? 0, entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
     }
 
     private func nextStamp(_ device: String) -> Stamp { Stamp(counter: highestCounter + 1, device: device) }
@@ -95,12 +99,28 @@ public struct RaceLog: Codable, Equatable, Sendable {
         return true
     }
 
+    @discardableResult
+    public mutating func addNote(_ text: String, feelings: [Feeling], loop: Int, by person: String, device: String, at date: Date) -> UUID? {
+        guard loop >= 1, !text.isEmpty || !feelings.isEmpty else { return nil }
+        let note = Note(id: UUID(), loop: loop, at: date, by: person, text: text, feelings: feelings, isDeleted: false, stamp: nextStamp(device))
+        savedNotes = allNotes.merging([note.id: note]) { $1 }
+        return note.id
+    }
+
+    public mutating func deleteNote(_ id: UUID, device: String) {
+        guard var note = allNotes[id], !note.isDeleted else { return }
+        note.isDeleted = true
+        note.stamp = nextStamp(device)
+        savedNotes?[id] = note
+    }
+
     // MARK: Syncing
 
     /// Adds another phone's changes. Nothing logged on either phone is lost. If both changed the same record, the later change is kept.
     public mutating func merge(_ other: RaceLog) {
         entries.merge(other.entries) { $0.stamp >= $1.stamp ? $0 : $1 }
         arrivals.merge(other.arrivals) { $0.stamp >= $1.stamp ? $0 : $1 }
+        if savedNotes != nil || other.savedNotes != nil { savedNotes = allNotes.merging(other.allNotes) { $0.stamp >= $1.stamp ? $0 : $1 } }
     }
 
     // MARK: Reading
@@ -115,6 +135,10 @@ public struct RaceLog: Codable, Equatable, Sendable {
     public func entries(inLoop loop: Int) -> [Entry] {
         entries.values.filter { $0.loop == loop && !$0.isDeleted }
             .sorted { ($0.loggedAt, $0.id.uuidString) < ($1.loggedAt, $1.id.uuidString) }
+    }
+
+    public func notes(inLoop loop: Int) -> [Note] {
+        allNotes.values.filter { $0.loop == loop && !$0.isDeleted }.sorted { ($0.at, $0.id.uuidString) < ($1.at, $1.id.uuidString) }
     }
 
     /// Always added up from the entries, never stored. `missing` lists, for each nutrient, the foods whose label doesn't give it,

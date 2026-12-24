@@ -310,5 +310,33 @@ check("nudging an amount never reaches 0", Amount.servings(1).nudged(-1) == .ser
 let noTown = Race(name: "x", scheduledStart: t0, format: .backyard, tracking: .loop)
 check("without a town, the sky still follows the clock", (0..<96).map { Theme(noTown.sunClock(at: t0 + Double($0) * 900)).isDark }.filter { $0 }.count > 40)
 
+// Athlete is in
+var stopBook = fullBook; stopBook.start(at: t0)
+stopBook.log.athleteIsIn(from: 1, at: t0 + 3000, device: "sam")
+let idea = stopBook.suggestions(forLoop: 2)[0]
+let dueNow = Dictionary(uniqueKeysWithValues: stopBook.stillDue(inLoop: 2).map { ($0.foodID, $0.servings!) })
+stopBook.logTogether(dueNow, loop: 2, by: "Sam", device: "sam", at: t0 + 3005)
+check("logging scheduled items keeps the same suggestion", stopBook.stillDue(inLoop: 2).isEmpty && !stopBook.hasLoggedFood(inLoop: 2) && stopBook.suggestions(forLoop: 2).first == idea)
+stopBook.logTogether(idea.servings.mapValues(Double.init), loop: 2, by: "Sam", device: "sam", at: t0 + 3010)
+let loopTwo = stopBook.log.total(inLoop: 2, foods: stopBook.foods).nutrients
+check("suggestion plus schedule lands on the carb goal", stopBook.hasLoggedFood(inLoop: 2) && abs(loopTwo.carbs - 75) <= 10)
+stopBook.undoLast(inLoop: 2, device: "sam")
+check("one Undo takes back the whole suggestion and nothing else", stopBook.amounts(stopBook.log.entries(inLoop: 2)) == dueNow && !stopBook.hasLoggedFood(inLoop: 2))
+stopBook.undoLast(inLoop: 2, device: "sam")
+check("a second Undo takes back the scheduled items", stopBook.log.entries(inLoop: 2).isEmpty && stopBook.stillDue(inLoop: 2).count == dueNow.count)
+check("a typed food reuses one with the same name", stopBook.food(named: " gel ").id == gel.id && stopBook.food(named: "Quesadilla 2").label == NutritionLabel())
+check("next caffeine", stopBook.nextCaffeine(after: .distantPast)?.foodID == cola.id && stopBook.nextCaffeine(after: .distantFuture) == nil)
+let noteID = stopBook.log.addNote("Wants salt", feelings: [.nausea], loop: 2, by: "Sam", device: "sam", at: t0)!
+var otherPhone = stopBook.log; otherPhone.addNote("", feelings: [.good], loop: 2, by: "Jordan", device: "jordan", at: t0 + 5)
+stopBook.log.deleteNote(noteID, device: "sam"); otherPhone.merge(stopBook.log); stopBook.log.merge(otherPhone)
+check("notes sync, and a removed note stays removed", stopBook.log == otherPhone && stopBook.log.notes(inLoop: 2).map(\.feelings) == [[.good]])
+var partial = fullBook
+let onlySodium = Food(name: "Salt cap", label: NutritionLabel([.sodium: 200]), canSuggest: false), blank = Food(name: "Quesadilla")
+for f in [onlySodium, blank, gel] { partial.foods[f.id] = f; partial.log.log(f.id, loop: 2, by: "Sam", device: "sam", at: t0) }
+check("missing nutrition is flagged for food, not for a pill that lists only sodium", partial.incompleteFoods(inLoop: 2) == ["Quesadilla"])
+check("an empty note isn't saved", stopBook.log.addNote("", feelings: [], loop: 2, by: "Sam", device: "sam", at: t0) == nil)
+var oldLog = try JSONSerialization.jsonObject(with: JSONEncoder().encode(before)) as! [String: Any]; oldLog["savedNotes"] = nil
+check("races saved before notes still open", try JSONDecoder().decode(RaceLog.self, from: JSONSerialization.data(withJSONObject: oldLog)) == before)
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

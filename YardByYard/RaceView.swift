@@ -18,7 +18,11 @@ struct RaceView: View {
         TimelineView(.periodic(from: .now, by: 30)) { time in
             let theme = Theme(Self.testClock ?? book.race.sunClock(at: time.date))
             Group {
-                if book.race.actualStart == nil { StartPage(book: book, now: time.date) } else { UnderWayPage(book: book, now: time.date) }
+                if book.race.actualStart == nil {
+                    StartPage(book: book, now: time.date)
+                } else if let loop = model.openStop(book) {
+                    StopPage(book: book, loop: loop).id(loop)
+                } else { UnderWayPage(book: book, now: time.date) }
             }
             .environment(\.theme, theme)
             .preferredColorScheme(theme.isDark ? .dark : .light)
@@ -47,8 +51,8 @@ struct RaceHero: View {
                         let p = pt(x, y)
                         c.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color))
                     }
-                    dot(300, 70 + 118 * (1 - theme.sunHeight), 26, Color(theme.sun))
-                    for (x, y) in [(236, 30), (268, 68), (300, 20), (352, 86), (210, 74), (372, 46)] as [(CGFloat, CGFloat)] {
+                    dot(250, 62 + 118 * (1 - theme.sunHeight), 26, Color(theme.sun))
+                    for (x, y) in [(222, 24), (268, 68), (300, 20), (352, 86), (210, 74), (372, 46)] as [(CGFloat, CGFloat)] {
                         dot(x, y, 2, Color(theme.ink).opacity(theme.darkness))
                     }
                     func hill(_ curves: [(CGPoint, CGPoint, CGPoint)], from: CGPoint, _ color: Color) {
@@ -83,12 +87,21 @@ struct RaceHero: View {
 struct RacePage<Content: View, Footer: View>: View {
     @Environment(\.theme) private var theme
     let title: String
+    var done: (() -> Void)?
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
 
     var body: some View {
         VStack(spacing: 0) {
-            RaceHero(title: title)
+            RaceHero(title: title).overlay(alignment: .topTrailing) {
+                if let done {
+                    Button(action: done) {
+                        Text("Done").font(.yard(16, bold: true)).foregroundStyle(Color(theme.cardInk))
+                            .padding(.horizontal, 20).frame(minHeight: 48).background(Color(theme.card), in: .capsule)
+                    }
+                    .padding(.trailing, 18).padding(.top, 14)
+                }
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +195,7 @@ struct StartPage: View {
     private func start() { model.change(book) { $0.start(at: .now) } }
 }
 
-/// The race has started. The goals, totals and "Athlete is in" are built next.
+/// The main race screen, while the athlete is out.
 struct UnderWayPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
@@ -193,26 +206,72 @@ struct UnderWayPage: View {
     var body: some View {
         let loop = book.currentLoop(at: now), section = book.race.tracking.section
         RacePage(title: "\(section.capitalized) \(loop)") {
-            Text(book.race.name).font(.yard(18, bold: true))
-            Text(book.race.start, style: .timer).font(.yard(40, bold: true, as: .largeTitle)).monospacedDigit().accessibilityLabel("Race time")
-            HStack {
-                Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(14.5))
-                Spacer()
-                Button("Fix start time") { fixesStart = true }.font(.yard(14.5, bold: true)).frame(minHeight: 44)
-            }
             if loop == 1 {
                 Text("Nothing to take on \(section) 1").font(.yard(18, bold: true))
                 Text("Up next, \(section) 2").font(.yard(14.5, bold: true))
                 LoopPlan(book: book, loop: 2)
             } else {
-                Text("This \(section)").font(.yard(14.5, bold: true))
-                LoopPlan(book: book, loop: loop)
+                GoalBars(book: book, loop: loop)
+                macros(loop)
+                scheduled(loop, section)
+            }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    (Text("Race time ") + Text(book.race.start, style: .timer)).font(.yard(14.5, bold: true)).monospacedDigit()
+                    Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
+                }
+                Spacer()
+                Button("Fix start time") { fixesStart = true }.font(.yard(14, bold: true)).frame(minHeight: 44)
             }
             Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(OutlineButton())
-            Text("Logging food and “Athlete is in” are the next part being built.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-        } footer: { EmptyView() }
+            if loop > 1, !book.race.advancesByClock {
+                Button("Log more for \(section) \(loop)") { model.openStop(book, loop: loop) }
+                    .font(.yard(14.5, bold: true)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+        } footer: {
+            if book.race.advancesByClock {
+                Button("Log food") { model.openStop(book, loop: loop) }.buttonStyle(MainButton())
+            } else {
+                Button("Athlete is in") { model.athleteIsIn(book, from: loop) }.buttonStyle(MainButton())
+            }
+        }
         .sheet(isPresented: $fixesStart) { FixStart(book: book).environment(\.theme, theme).presentationDetents([.medium, .large]) }
     }
+
+    private func macros(_ loop: Int) -> some View {
+        let total = book.log.total(inLoop: loop, foods: book.foods)
+        return Card {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 3), alignment: .leading, spacing: 12) {
+                ForEach([.caffeine, .calories, .potassium, .magnesium, .fluids] as [Nutrient], id: \.self) { n in
+                    // A plus means some food's label doesn't list it, so the real amount could be higher.
+                    let more = total.missing[n] == nil ? "" : "+"
+                    cell(n.title, "\(total.nutrients[n].formatted(.number.precision(.fractionLength(0))))\(more)\(n.unit.isEmpty ? "" : " " + n.unit)")
+                }
+                cell("Next caffeine", book.nextCaffeine(after: now).map { $0.at.raceText(book.race, time: true) } ?? "None")
+            }
+            .padding(.vertical, 10)
+            if [.caffeine, .calories, .potassium, .magnesium, .fluids].contains(where: { total.missing[$0] != nil }) {
+                Text("+ means a food's label didn't list it, so there may be more.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+            }
+        }
+    }
+
+    private func cell(_ name: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(name).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+            Text(value).font(.yard(14.5, bold: true))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func scheduled(_ loop: Int, _ section: String) -> some View {
+        let all = amounts(book.due(inLoop: loop)), left = amounts(book.stillDue(inLoop: loop))
+        if !all.isEmpty { (Text("On this \(section): ").bold() + Text(book.names(all))).font(.yard(14.5)) }
+        if !left.isEmpty { Text("Not logged yet: \(book.names(left))").font(.yard(14.5, bold: true)) }
+    }
+
+    private func amounts(_ items: [DueItem]) -> [UUID: Double] { items.reduce(into: [:]) { $0[$1.foodID, default: 0] += $1.servings ?? 0 }.filter { $0.value > 0 } }
 }
 
 struct FixStart: View {

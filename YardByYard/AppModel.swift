@@ -13,6 +13,10 @@ final class AppModel {
         var setups: [UUID: RaceDraft]?
         /// The race whose plan is being changed.
         var changing: UUID?
+        /// The loop whose "Athlete is in" page is open for each race, so closing the app doesn't lose it.
+        var stops: [UUID: Int]?
+        /// Tells this phone's changes apart from others' when they sync.
+        var device: String?
     }
 
     private var saved = Saved() { didSet { if saved != oldValue { save() } } }
@@ -48,7 +52,7 @@ final class AppModel {
             draft?.step = 6
             return
         }
-        if CommandLine.arguments.contains("-startAtGoals") || CommandLine.arguments.contains("-startAtCaffeine") {
+        if CommandLine.arguments.contains("-startAtGoals") || CommandLine.arguments.contains("-startAtCaffeine") || CommandLine.arguments.contains("-startAtRace") {
             startSetup()
             draft?.name = "Pine Hollow Backyard"
             draft?.choose(.backyard)
@@ -56,13 +60,20 @@ final class AppModel {
             draft?.foods = [("BPN Go Gel", 24, 110, true), ("Rice Krispies Treat", 17, 105, false), ("Fruit snacks", 19, 35, false), ("Pretzel bag", 23, 320, false), ("Banana", 27, 1, false)]
                 .map { Food(name: $0.0, label: NutritionLabel([.carbs: $0.1, .sodium: $0.2, .caffeine: 0]), isFavorite: $0.3) }
             draft?.step = 7
-            if CommandLine.arguments.contains("-startAtCaffeine") {
+            if !CommandLine.arguments.contains("-startAtGoals") {
                 draft?.foods += [Food(name: "Caffeine gel", serving: "1 gel", label: NutritionLabel([.carbs: 25, .sodium: 60, .caffeine: 35])),
                                  Food(name: "Sodium pill", serving: "1 pill", label: NutritionLabel([.sodium: 200]), canSuggest: false),
                                  Food(name: "Carb powder", serving: "1 scoop", label: NutritionLabel([.carbs: 25]), canSuggest: false)]
                 draft?.carbGoal = 75
                 draft?.sodiumGoal = 500
                 draft?.step = 8
+            }
+            if CommandLine.arguments.contains("-startAtRace"), let foods = draft?.foods {
+                if CommandLine.arguments.contains("-byTime") { draft?.tracking = .time(hours: 1) }
+                draft?.scheduled = [ScheduledItem(foodID: foods[6].id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .atStop),
+                                    ScheduledItem(foodID: foods[7].id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .carried)]
+                finishSetup()
+                change(books[0]) { $0.start(at: .now.addingTimeInterval(CommandLine.arguments.contains("-byTime") ? -4000 : -3000)) }
             }
             return
         }
@@ -141,8 +152,66 @@ final class AppModel {
         edit(&saved.books[i])
     }
 
+    // MARK: Logging
+
+    private var device: String {
+        if let device = saved.device { return device }
+        let new = UUID().uuidString
+        saved.device = new
+        return new
+    }
+    /// Until people sign in, everything on this phone is logged under one name.
+    private let person = "Athlete"
+
+    func openStop(_ book: RaceBook) -> Int? { saved.stops?[book.id] }
+    func openStop(_ book: RaceBook, loop: Int) { saved.stops = (saved.stops ?? [:]).merging([book.id: loop]) { $1 } }
+    func closeStop(_ book: RaceBook) { saved.stops?[book.id] = nil }
+
+    func athleteIsIn(_ book: RaceBook, from loop: Int) {
+        let device = device
+        var isIn = false
+        change(book) { isIn = $0.log.athleteIsIn(from: loop, at: .now, device: device) }
+        if isIn { openStop(book, loop: loop + 1) }
+    }
+
+    func undoArrival(_ book: RaceBook, into loop: Int) {
+        let device = device
+        change(book) { $0.log.undoArrival(from: loop - 1, device: device) }
+        closeStop(book)
+    }
+
+    func log(_ amounts: [UUID: Double], typed: String = "", in book: RaceBook, loop: Int) {
+        let device = device
+        var amounts = amounts
+        if !typed.isEmpty {
+            let food = book.food(named: typed)
+            if book.foods[food.id] == nil {
+                change(book) { $0.foods[food.id] = food }
+                saved.setups?[book.id]?.foods.append(food)
+            }
+            amounts[food.id, default: 0] += 1
+        }
+        change(book) { $0.logTogether(amounts, loop: loop, by: person, device: device, at: .now) }
+    }
+
+    func undoLast(in book: RaceBook, loop: Int) {
+        let device = device
+        change(book) { $0.undoLast(inLoop: loop, device: device) }
+    }
+
+    func addNote(_ text: String, _ feelings: [Feeling], in book: RaceBook, loop: Int) {
+        let device = device
+        change(book) { $0.log.addNote(text, feelings: feelings, loop: loop, by: person, device: device, at: .now) }
+    }
+
+    func removeNote(_ id: UUID, in book: RaceBook) {
+        let device = device
+        change(book) { $0.log.deleteNote(id, device: device) }
+    }
+
     func delete(_ book: RaceBook) {
         var next = saved
+        next.stops?[book.id] = nil
         next.books.removeAll { $0.id == book.id }
         next.setups?[book.id] = nil
         saved = next
