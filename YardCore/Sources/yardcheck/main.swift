@@ -189,13 +189,14 @@ check("sunrise and sunset match New York to within 3 minutes", abs(up.minutes + 
 let june = iso.date(from: "2026-06-21T12:00:00Z")!, december = iso.date(from: "2026-12-21T12:00:00Z")!
 check("midnight sun and polar night are handled", SunClock(at: june, latitude: 78, longitude: 15).halfDay == 720 && SunClock(at: december, latitude: 78, longitude: 15).halfDay == 0)
 
-var worstText = 99.0, worstButton = 99.0, biggestStep = 0.0
+var worstText = 99.0, worstButton = 99.0, worstBar = 99.0, biggestStep = 0.0
 for half in [90.0, 200, 322, 450, 600] {
     var last: Theme?
     for m in stride(from: -720.0, through: 720, by: 1) {
         let t = Theme(SunClock(minutes: m, halfDay: half))
         worstText = min(worstText, t.ink.contrast(with: t.background), t.mutedInk.contrast(with: t.background), t.cardInk.contrast(with: t.card), t.cardMutedInk.contrast(with: t.card))
         worstButton = min(worstButton, t.onButton.contrast(with: t.button), t.onAccent.contrast(with: t.accent))
+        worstBar = min(worstBar, t.bar.contrast(with: t.card))
         if let last, half >= 200, half <= 600 {
             for (a, b) in zip(last.colors, t.colors) { biggestStep = max(biggestStep, abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) }
         }
@@ -204,6 +205,7 @@ for half in [90.0, 200, 322, 450, 600] {
 }
 print(String(format: "       lowest contrast: text %.2f, buttons %.2f. Biggest color change in one minute: %.0f%%", worstText, worstButton, biggestStep * 100))
 check("text and buttons stay readable every minute of the day", worstText >= 4 && worstButton >= 4)
+check("bars stand out from their card every minute of the day", worstBar >= 3)
 check("colors blend with no sudden switch", biggestStep < 0.1)
 
 // Race questions
@@ -337,6 +339,33 @@ check("missing nutrition is flagged for food, not for a pill that lists only sod
 check("an empty note isn't saved", stopBook.log.addNote("", feelings: [], loop: 2, by: "Sam", device: "sam", at: t0) == nil)
 var oldLog = try JSONSerialization.jsonObject(with: JSONEncoder().encode(before)) as! [String: Any]; oldLog["savedNotes"] = nil
 check("races saved before notes still open", try JSONDecoder().decode(RaceLog.self, from: JSONSerialization.data(withJSONObject: oldLog)) == before)
+
+// Log and finish
+check("nutrition no label lists is never shown as 0", Nutrient.sodium.text(0, mayBeMore: true) == "Not listed" && Nutrient.sodium.text(0, mayBeMore: false) == "0 mg" && Nutrient.sodium.text(200, mayBeMore: true) == "200+ mg")
+var fin = fullBook; fin.start(at: t0)
+fin.log.log(banana.id, loop: 1, by: "Sam", device: "sam", at: t0 + 100)
+for l in 1...3 { fin.log.athleteIsIn(from: l, at: t0 + Double(l) * 3500, device: "sam"); if l < 3 { fin.log.log(gel.id, amount: 2, loop: l + 1, by: "Sam", device: "sam", at: t0 + Double(l) * 3500 + 5) } }
+let bars = fin.chart(.carbs, at: t0 + 10600)
+check("the chart has every loop, with goals from loop 2", bars.map(\.loop) == [1, 2, 3, 4] && bars.map(\.amount) == [27, 48, 48, 0] && bars.map(\.goal) == [nil, 75, 75, 75])
+check("only carbs and sodium have a goal mark", fin.chart(.potassium, at: t0 + 10600).allSatisfy { $0.goal == nil })
+check("race totals add up every loop", fin.raceTotal().nutrients.carbs == 123)
+check("a race can't end before the last arrival or in the future", !fin.end(at: t0 + 9000, meters: nil, now: t0 + 11000) && !fin.end(at: t0 + 12000, meters: nil, now: t0 + 11000) && !fin.hasEnded)
+check("distance is worked out from finished loops", fin.loopsFinished == 3 && abs(fin.expectedMeters! / 1609.344 - 12.51) < 0.001)
+check("ending works, with per-hour amounts", fin.end(at: t0 + 10800, meters: fin.expectedMeters, now: t0 + 11000) && abs(fin.perHour(at: t0 + 99999)!.carbs - 41) < 0.001)
+check("the loop never started isn't in the summary", fin.chart(.carbs, at: t0 + 99999).map(\.loop) == [1, 2, 3])
+let wrong = fin.log.entries(inLoop: 2)[0]; fin.log.correct(wrong.id, amount: 1, device: "sam")
+check("entries can be fixed after the race", fin.raceTotal().nutrients.carbs == 99 && fin.hasEnded)
+fin.reopen()
+check("a race ended by mistake can go on", !fin.hasEnded && fin.log.currentLoop == 4)
+var clocked = RaceBook(race: Race(name: "6h", scheduledStart: t0, format: .fixedTime, tracking: .time(hours: 1)), foods: all, plan: plan); clocked.start(at: t0)
+check("a 6-hour race shows 6 hours, not 7", clocked.end(at: t0 + 6 * hour, meters: nil, now: t0 + 6 * hour) && clocked.lastLoop(at: t0 + 9 * hour) == 6 && clocked.expectedMeters == nil)
+
+let saltPill = Food(name: "Pill", label: NutritionLabel([.sodium: 200]), canSuggest: false), unfilled = Food(name: "Blank", canSuggest: false)
+var pills = RaceBook(race: fin.race, foods: [saltPill, unfilled, gel], plan: plan)
+pills.log.log(saltPill.id, loop: 2, by: "Sam", device: "sam", at: t0); pills.log.log(gel.id, loop: 2, by: "Sam", device: "sam", at: t0)
+check("a sodium pill doesn't make the carbs look incomplete", !pills.chart(.carbs, at: t0).last!.mayBeMore && !pills.raceTotal().missing.contains(.carbs) && pills.raceTotal().missing.contains(.caffeine))
+pills.log.log(unfilled.id, loop: 2, by: "Sam", device: "sam", at: t0)
+check("a food with nothing filled in does", pills.chart(.carbs, at: t0).last!.mayBeMore && pills.raceTotal().missing.contains(.carbs))
 
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

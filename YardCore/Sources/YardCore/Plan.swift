@@ -42,6 +42,8 @@ public struct Race: Codable, Equatable, Identifiable, Sendable {
     public var scheduledStart: Date
     public var actualStart: Date?
     public var endedAt: Date?
+    /// Distance covered, confirmed when the race ends.
+    public var finishedMeters: Double?
     public var format: RaceFormat
     public var tracking: Tracking
     public var loopMeters: Double?

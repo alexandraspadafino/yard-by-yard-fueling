@@ -5,14 +5,6 @@ import YardCore
 
 extension Nutrient {
     var title: String { rawValue.capitalized }
-    var unit: String {
-        switch self {
-        case .carbs: "g"
-        case .calories: ""
-        case .fluids: "ml"
-        default: "mg"
-        }
-    }
     static let formOrder: [Nutrient] = [.carbs, .sodium, .caffeine, .calories, .potassium, .magnesium, .fluids]
 }
 

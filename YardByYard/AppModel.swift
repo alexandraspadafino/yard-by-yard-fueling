@@ -17,6 +17,7 @@ final class AppModel {
         var stops: [UUID: Int]?
         /// Tells this phone's changes apart from others' when they sync.
         var device: String?
+        var colors: ColorChoice?
     }
 
     private var saved = Saved() { didSet { if saved != oldValue { save() } } }
@@ -32,7 +33,17 @@ final class AppModel {
     var books: [RaceBook] { saved.books }
     /// The race being changed, or nil while setting up a new one.
     var changingBook: RaceBook? { saved.changing.flatMap { id in saved.books.first { $0.id == id } } }
-    func hasPlan(_ book: RaceBook) -> Bool { saved.setups?[book.id] != nil }
+    /// The finished race being looked at.
+    private var summaryID: UUID?
+    private var goingBook: RaceBook? { saved.books.last { !$0.hasEnded && saved.setups?[$0.id] != nil } }
+    var hasRaceGoing: Bool { goingBook != nil }
+    /// A finished race someone opened, or else the race that's set up or under way.
+    var shownBook: RaceBook? { summaryID.flatMap { id in saved.books.first { $0.id == id && $0.hasEnded } } ?? goingBook }
+
+    var colors: ColorChoice {
+        get { saved.colors ?? .sun }
+        set { saved.colors = newValue }
+    }
 
     private let file: URL
 
@@ -74,6 +85,19 @@ final class AppModel {
                                     ScheduledItem(foodID: foods[7].id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .carried)]
                 finishSetup()
                 change(books[0]) { $0.start(at: .now.addingTimeInterval(CommandLine.arguments.contains("-byTime") ? -4000 : -3000)) }
+                // A day-long race, to see the log at its real length.
+                if CommandLine.arguments.contains("-longRace") {
+                    change(books[0]) { book in
+                        let start = Date.now.addingTimeInterval(-26 * 3600 - 600)
+                        book.race.actualStart = start
+                        for loop in 1...26 {
+                            let at = start.addingTimeInterval(Double(loop) * 3600 - 400)
+                            book.log.athleteIsIn(from: loop, at: at, device: "test")
+                            book.logTogether([foods[loop % 3].id: 1, foods[3 + loop % 3].id: Double(1 + loop % 3), foods[6].id: Double(loop % 2 * 4)].filter { $0.value > 0 },
+                                                 loop: loop + 1, by: "Sam", device: "test", at: at.addingTimeInterval(20))
+                        }
+                    }
+                }
             }
             return
         }
@@ -152,7 +176,44 @@ final class AppModel {
         edit(&saved.books[i])
     }
 
+    // MARK: Finishing
+
+    func end(_ book: RaceBook, at date: Date, meters: Double?) -> Bool {
+        var ok = false
+        change(book) { ok = $0.end(at: date, meters: meters, now: .now) }
+        if ok { closeStop(book); summaryID = book.id }
+        return ok
+    }
+    func reopen(_ book: RaceBook) { change(book) { $0.reopen() }; summaryID = nil }
+    func openSummary(_ book: RaceBook) { summaryID = book.id }
+    func closeSummary() { summaryID = nil }
+
+    // MARK: Foods during the race
+
+    func foods(of book: RaceBook) -> [Food] { saved.setups?[book.id]?.foods ?? [] }
+
+    func setFoods(_ foods: [Food], of book: RaceBook) {
+        guard var setup = saved.setups?[book.id] else { return }
+        let kept = Set(foods.map(\.id))
+        for old in setup.foods where !kept.contains(old.id) { setup.removeFood(old.id) }
+        setup.foods = foods
+        var next = saved
+        next.setups?[book.id] = setup
+        if let i = next.books.firstIndex(where: { $0.id == book.id }) { next.books[i].apply(setup) }
+        saved = next
+    }
+
     // MARK: Logging
+
+    func correct(_ entry: Entry, to amount: Double, in book: RaceBook) {
+        let device = device
+        change(book) { $0.log.correct(entry.id, amount: amount, device: device) }
+    }
+
+    func deleteEntry(_ entry: Entry, in book: RaceBook) {
+        let device = device
+        change(book) { $0.log.delete(entry.id, device: device) }
+    }
 
     private var device: String {
         if let device = saved.device { return device }

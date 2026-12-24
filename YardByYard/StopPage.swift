@@ -31,7 +31,7 @@ struct GoalBars: View {
             (Text(whole(goal ?? have)).font(.yard(27, bold: true, as: .title)) + Text(" \(unit)").font(.yard(15, bold: true))).lineLimit(1).minimumScaleFactor(0.6)
             if let goal {
                 GeometryReader { bar in
-                    Capsule().fill(Color(theme.accent)).frame(width: bar.size.width * min(1, goal > 0 ? have / goal : 1))
+                    Capsule().fill(Color(theme.bar)).frame(width: bar.size.width * min(1, goal > 0 ? have / goal : 1))
                 }
                 .frame(height: 12).background(Color(theme.line), in: .capsule).clipShape(.capsule)
                 Text(have > 0 ? "\(whole(have)) \(unit) logged" : "Nothing logged yet").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
@@ -153,6 +153,8 @@ struct PickSheet: View {
     @Environment(\.dismiss) private var dismiss
     let book: RaceBook
     let loop: Int
+    /// Adding from the Log, where scheduled items that were never logged aren't still to come.
+    var isLate = false
     @State private var counts: [UUID: Double] = [:]
     @State private var typed = ""
     @State private var addsNote = false
@@ -165,14 +167,14 @@ struct PickSheet: View {
         book.foods.values.sorted { ($0.canSuggest ? 0 : 1, $0.isFavorite ? 0 : 1, $0.name) < ($1.canSuggest ? 0 : 1, $1.isFavorite ? 0 : 1, $1.name) }
     }
     private var total: Nutrients {
-        counts.reduce(book.covered(inLoop: loop)) { sum, pick in sum + (book.foods[pick.key]?.label.known ?? Nutrients()) * pick.value }
+        counts.reduce(isLate ? book.log.total(inLoop: loop, foods: book.foods).nutrients : book.covered(inLoop: loop)) { sum, pick in sum + (book.foods[pick.key]?.label.known ?? Nutrients()) * pick.value }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Let me pick").font(.yard(22, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
+                    Text(isLate ? "Add to \(section) \(loop)" : "Let me pick").font(.yard(22, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
                     Text("\(section.capitalized) total: \(LoopGoal(carbs: total.carbs, sodium: total.sodium).text)").font(.yard(14.5))
                     Card {
                         ForEach(foods) { food in
@@ -184,7 +186,7 @@ struct PickSheet: View {
                         TextField("Not on the list? Type it", text: $typed, prompt: Text("Quesadilla").foregroundStyle(Color(theme.cardMutedInk)))
                             .submitLabel(.done).accessibilityLabel("Not on the list? Type it")
                     }
-                    if !name.isEmpty { Text("Logged as 1 serving. You can add its nutrition later.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk)) }
+                    if !name.isEmpty { Text("Logged as 1 serving. You can add its nutrition later in Foods.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk)) }
                     let notes = current.log.notes(inLoop: loop)
                     if !notes.isEmpty {
                         Card {

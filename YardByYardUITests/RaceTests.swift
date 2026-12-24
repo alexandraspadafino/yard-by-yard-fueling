@@ -6,6 +6,7 @@ final class RaceTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     private func snap(_ name: String) {
+        usleep(600_000) // Lets a tapped button finish fading back in.
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
@@ -114,5 +115,99 @@ final class RaceTests: XCTestCase {
         tap("Done")
         XCTAssertTrue(app.buttons["Log food"].waitForExistence(timeout: 5))
         XCTAssertTrue(text("Not logged yet: ").exists)
+    }
+
+    func testFixingTheLogAndFinishing() {
+        app.launchArguments = ["-startFresh", "-startAtRace"]
+        app.launch()
+        tap("Athlete is in")
+        XCTAssertTrue(app.buttons["Log this"].waitForExistence(timeout: 5))
+        sleep(1)
+        tap("Log this")
+        tap("Done")
+
+        tap("Log tab")
+        XCTAssertTrue(text("Loop 2: ").waitForExistence(timeout: 5))
+        XCTAssertTrue(text("goal 75").exists)
+        snap("40 Chart")
+        app.buttons["Entries"].tap()
+        XCTAssertTrue(text("logged by Athlete").waitForExistence(timeout: 5))
+        tap("Add to loop 1")
+        tap("More: Banana")
+        XCTAssertTrue(text("Loop total: 27 g carbs").exists)
+        tap("More: Banana")
+        tap("Log these")
+        let bananas = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "2\u{a0}×\u{a0}Banana")).firstMatch
+        XCTAssertTrue(bananas.waitForExistence(timeout: 5), "Loop 1 can be logged too")
+        snap("41 Entries")
+        bananas.tap()
+        tap("Half")
+        snap("42 Fix entry")
+        tap("Save")
+        XCTAssertTrue(bananas.waitForNonExistence(timeout: 5))
+
+        // Foods can be filled in during the race.
+        tap("Foods tab")
+        XCTAssertTrue(app.buttons["Favorite: Banana"].waitForExistence(timeout: 5))
+        snap("43 Foods")
+        app.buttons["Favorite: Banana"].tap()
+        XCTAssertTrue(app.buttons["Favorite: Banana"].isSelected)
+
+        tap("Crew tab")
+        app.buttons["Always night"].tap()
+        snap("44 Crew")
+        tap("Log tab")
+        snap("45 Chart at night")
+        tap("Crew tab")
+        app.buttons["Always day"].tap()
+        tap("End race")
+        XCTAssertTrue(text("come in from 1 loop").waitForExistence(timeout: 5))
+        tap("Keep going")
+        tap("End race")
+        XCTAssertEqual(app.textFields["Distance covered, miles"].value as? String, "4.17")
+        snap("46 End race")
+        app.buttons.matching(identifier: "End race").allElementsBoundByIndex.last { $0.isHittable }!.tap()
+        XCTAssertTrue(app.staticTexts["1 loop"].waitForExistence(timeout: 5))
+        snap("47 Summary")
+
+        for _ in 0..<4 { app.swipeUp() }
+        tap("The race isn't over")
+        tap("Crew tab")
+        tap("End race")
+        XCTAssertTrue(app.textFields["Distance covered, miles"].waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "End race").allElementsBoundByIndex.last { $0.isHittable }!.tap()
+        XCTAssertTrue(app.staticTexts["1 loop"].waitForExistence(timeout: 5))
+        tap("Done")
+        XCTAssertTrue(app.staticTexts["My races"].waitForExistence(timeout: 5))
+        snap("48 My races")
+        XCTAssertTrue(text("4.2 miles").exists)
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.staticTexts["My races"].waitForExistence(timeout: 10))
+        text("Pine Hollow Backyard").tap()
+        XCTAssertTrue(app.staticTexts["1 loop"].waitForExistence(timeout: 5))
+    }
+
+    func testLongRace() {
+        app.launchArguments = ["-startFresh", "-startAtRace", "-longRace"]
+        app.launch()
+        tap("Log tab")
+        XCTAssertTrue(text("Loop 27: ").waitForExistence(timeout: 5))
+        snap("50 Long chart")
+        app.buttons["Sodium"].tap()
+        snap("51 Long sodium chart")
+        app.buttons["Calories"].tap()
+        XCTAssertTrue(text("Loop 27: Not listed").waitForExistence(timeout: 5))
+        snap("52 Not listed")
+        app.buttons["Entries"].tap()
+        snap("53 Long entries")
+        tap("Crew tab")
+        tap("End race")
+        XCTAssertTrue(text("come in from 26 loops").waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "End race").allElementsBoundByIndex.last { $0.isHittable }!.tap()
+        XCTAssertTrue(app.staticTexts["26 loops"].waitForExistence(timeout: 5))
+        snap("54 Long summary")
     }
 }

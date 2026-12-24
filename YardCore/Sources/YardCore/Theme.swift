@@ -47,6 +47,8 @@ public struct Theme: Equatable, Sendable {
     public let ink, mutedInk, cardInk, cardMutedInk, skyInk: RGB
     /// `button` sits on the background, `accent` sits on a card.
     public let button, onButton, accent, onAccent: RGB
+    /// Progress and chart bars on a card.
+    public let bar: RGB
     public let line, trail, runner: RGB
     /// 1 at night, 0 in daylight. Fades the stars and headlamp.
     public let darkness: Double
@@ -122,6 +124,7 @@ public struct Theme: Equatable, Sendable {
         let lightInk = ink == Self.light, lightCardInk = cardInk == Self.light
         button = lightInk ? pushed(c[7], c[0], 2.8) : pushed(c[8], c[0], 2.8)
         accent = lightCardInk ? pushed(c[7], c[3], 2) : pushed(c[8], c[3], 2.8)
+        bar = pushed(accent, c[3], 3)
         onButton = best(button); onAccent = best(accent)
         line = lightCardInk ? c[3].mixed(with: Self.dark, 0.38)
             : c[3].mixed(with: RGB(0xffffff), max(0, 0.45 - c[3].luminance)).mixed(with: Self.dark, 0.13 * smooth((c[3].luminance - 0.3) / 0.5))

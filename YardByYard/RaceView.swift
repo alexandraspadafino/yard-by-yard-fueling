@@ -1,10 +1,15 @@
 import SwiftUI
 import YardCore
 
-/// Race day. The colors follow the sun at the race's town.
+enum ColorChoice: String, Codable { case sun, day, night }
+
+/// Race day. The colors follow the sun at the race's town, unless the crew picks one look.
 struct RaceView: View {
+    enum Tab: String, CaseIterable { case race = "Race", foods = "Foods", log = "Log", crew = "Crew" }
     @Environment(AppModel.self) private var model
     let book: RaceBook
+    @State private var tab = Tab.race
+    @State private var foodPage: FoodPage?
 
     /// Lets tests look at the screen at night.
     private static var testClock: SunClock? {
@@ -14,19 +19,65 @@ struct RaceView: View {
         return nil
     }
 
+    private func clock(_ now: Date) -> SunClock {
+        switch model.colors {
+        case .sun: Self.testClock ?? book.race.sunClock(at: now)
+        case .day: .midday
+        case .night: .midnight
+        }
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { time in
-            let theme = Theme(Self.testClock ?? book.race.sunClock(at: time.date))
-            Group {
-                if book.race.actualStart == nil {
-                    StartPage(book: book, now: time.date)
-                } else if let loop = model.openStop(book) {
-                    StopPage(book: book, loop: loop).id(loop)
-                } else { UnderWayPage(book: book, now: time.date) }
+            let theme = Theme(clock(time.date)), stop = book.hasEnded ? nil : model.openStop(book)
+            VStack(spacing: 0) {
+                if book.hasEnded {
+                    SummaryPage(book: book)
+                } else if let stop {
+                    StopPage(book: book, loop: stop).id(stop)
+                } else {
+                    switch tab {
+                    case .race:
+                        if book.race.actualStart == nil { StartPage(book: book, now: time.date) } else { UnderWayPage(book: book, now: time.date) }
+                    case .foods: FoodsTab(book: book, page: $foodPage)
+                    case .log: TabPage(title: "Log") {
+                        if book.race.actualStart == nil { Text("Everything you log will show up here once the race starts.").font(.yard(14.5)) } else { LogContent(book: book, now: time.date) }
+                    }
+                    case .crew: CrewPage(book: book)
+                    }
+                    if foodPage == nil || tab != .foods { TabBar(tab: $tab) }
+                }
             }
             .environment(\.theme, theme)
             .preferredColorScheme(theme.isDark ? .dark : .light)
         }
+    }
+}
+
+private struct TabBar: View {
+    @Environment(\.theme) private var theme
+    @Binding var tab: RaceView.Tab
+    private let icons: [RaceView.Tab: String] = [.race: "figure.run", .foods: "fork.knife", .log: "list.bullet", .crew: "person.2"]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(RaceView.Tab.allCases, id: \.self) { t in
+                let isOn = t == tab
+                Button { tab = t } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: icons[t] ?? "circle").font(.system(size: 18, weight: .semibold)).frame(height: 22)
+                        Text(t.rawValue).font(.yard(12, bold: isOn, as: .caption))
+                        Capsule().fill(isOn ? Color(theme.accent) : .clear).frame(width: 28, height: 3)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                }
+                .buttonStyle(StillButton())
+                .foregroundStyle(Color(isOn ? theme.cardInk : theme.cardMutedInk))
+                .accessibilityLabel("\(t.rawValue) tab").accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(.top, 4)
+        .background(Color(theme.card).ignoresSafeArea(edges: .bottom))
     }
 }
 
@@ -244,13 +295,12 @@ struct UnderWayPage: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 3), alignment: .leading, spacing: 12) {
                 ForEach([.caffeine, .calories, .potassium, .magnesium, .fluids] as [Nutrient], id: \.self) { n in
                     // A plus means some food's label doesn't list it, so the real amount could be higher.
-                    let more = total.missing[n] == nil ? "" : "+"
-                    cell(n.title, "\(total.nutrients[n].formatted(.number.precision(.fractionLength(0))))\(more)\(n.unit.isEmpty ? "" : " " + n.unit)")
+                    cell(n.title, n.text(total.nutrients[n], mayBeMore: total.missing[n] != nil))
                 }
                 cell("Next caffeine", book.nextCaffeine(after: now).map { $0.at.raceText(book.race, time: true) } ?? "None")
             }
             .padding(.vertical, 10)
-            if [.caffeine, .calories, .potassium, .magnesium, .fluids].contains(where: { total.missing[$0] != nil }) {
+            if [.caffeine, .calories, .potassium, .magnesium, .fluids].contains(where: { total.missing[$0] != nil && total.nutrients[$0] > 0 }) {
                 Text("+ means a food's label didn't list it, so there may be more.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
             }
