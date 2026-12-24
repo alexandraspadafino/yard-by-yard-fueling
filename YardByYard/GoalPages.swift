@@ -38,7 +38,12 @@ struct GoalsQuestion: View {
     @Binding var draft: RaceDraft
     let changeLater: () -> Void
     @State private var ideas: [Suggestion]?
+    /// What the schedule already brings on loop 2.
+    @State private var covered = Nutrients()
 
+    private var countsHours: Bool {
+        draft.race()?.fixedSection != nil || (draft.caffeine.isEmpty && !draft.scheduled.contains { if case .everyHours = $0.frequency { true } else { false } })
+    }
     private var section: String { draft.tracking?.section ?? "loop" }
 
     var body: some View {
@@ -55,15 +60,16 @@ struct GoalsQuestion: View {
                 if draft.foods.allSatisfy({ !$0.canSuggest || !$0.neededForSuggestions.isEmpty }) {
                     note("None of your foods can be suggested yet. Go back and fill in their carbs, sodium and caffeine.")
                 } else if let ideas {
-                    if ideas.isEmpty { note("None of your foods add up to these goals. You can still go on, or go back and add more foods.") } else { list(ideas) }
+                    if ideas.isEmpty, goal.carbs - covered.carbs < 8 { note("Your schedule already covers the carbs for \(section) 2.") } else if ideas.isEmpty { note("None of your foods add up to these goals. You can still go on, or go back and add more foods.") } else { list(ideas) }
                 } else { ProgressView() }
             }
             .task(id: goal) {
                 // Waits for a pause in typing, and works off the main thread so the keyboard never stutters.
                 guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
                 let foods = draft.foods
-                let found = await Task.detached { Suggester.suggest(foods: foods, goal: goal, covered: Nutrients(), limit: 3) }.value
-                if !Task.isCancelled { ideas = found }
+                let base = draft.book()?.covered(inLoop: 2) ?? Nutrients()
+                let found = await Task.detached { Suggester.suggest(foods: foods, goal: goal, covered: base, limit: 3) }.value
+                if !Task.isCancelled { covered = base; ideas = found }
             }
         }
     }
@@ -79,13 +85,15 @@ struct GoalsQuestion: View {
                 VStack(spacing: 3) {
                     if !idea.meetsGoals { Text("Next closest to the goals").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk)) }
                     Text(idea.names(draft.foods)).font(.yard(14.5, bold: true))
-                    Text(LoopGoal(carbs: idea.adds.carbs, sodium: idea.adds.sodium).text).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                    Text(LoopGoal(carbs: covered.carbs + idea.adds.carbs, sodium: covered.sodium + idea.adds.sodium).text).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
             }
         }
-        note("From your own foods. Anything you put on a schedule will be counted too, once you add it.")
+        note(draft.scheduled.isEmpty ? "From your own foods. Anything you put on a schedule will be counted too, once you add it."
+             : countsHours ? "From your own foods. Totals include your schedule for \(section) 2."
+             : "From your own foods. Totals include your schedule for \(section) 2, except items set by the hour or clock, because \(section) times aren't known yet.")
     }
 }
 

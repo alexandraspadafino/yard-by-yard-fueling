@@ -260,12 +260,36 @@ if straight.label != expected || tilted.label != expected { print(straight, tilt
 draft.foods = [scanned]
 check("foods save with the other answers", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)).foods == [scanned] && scanned.neededForSuggestions == [.caffeine])
 
-check("goals start empty and must be set", draft.carbGoal == nil && draft.sodiumGoal == nil && !draft.isAnswered(7) && !draft.plan.isReady)
+check("goals start empty and must be set", draft.carbGoal == nil && draft.sodiumGoal == nil && !draft.isAnswered(7) && !draft.plan().isReady)
 draft.carbGoal = 75; draft.sodiumGoal = 500
 draft.laterTarget = LoopTarget(startingLoop: 12, goal: LoopGoal(carbs: 60, sodium: 500))
-check("setup goals become the race plan", draft.isAnswered(7) && draft.plan.isReady && draft.plan.goal(forLoop: 1) == nil && draft.plan.goal(forLoop: 11)?.carbs == 75 && draft.plan.goal(forLoop: 12)?.carbs == 60)
+check("setup goals become the race plan", draft.isAnswered(7) && draft.plan().isReady && draft.plan().goal(forLoop: 1) == nil && draft.plan().goal(forLoop: 11)?.carbs == 75 && draft.plan().goal(forLoop: 12)?.carbs == 60)
 draft.carbGoal = 0
 check("impossible goals are refused", !draft.isAnswered(7))
+
+// Caffeine times and the schedule
+check("typed loop lists are understood", LoopList.parse("2, 5,10-12") == [2, 5, 10, 11, 12] && LoopList.parse("3 7 9") == [3, 7, 9] && LoopList.parse("1") == nil && LoopList.parse("5-3") == nil && LoopList.parse("x") == nil && LoopList.parse(" ") == nil)
+check("loop lists read back the same", LoopList.text([2, 5, 10, 11, 12]) == "2, 5, 10-12" && LoopList.parse(LoopList.text([2, 3, 7, 8, 9])) == [2, 3, 7, 8, 9])
+let boise = TimeZone(identifier: "America/Boise")!
+var full = RaceDraft(start: DateComponents(year: 2027, month: 3, day: 13, hour: 7, minute: 0)) // Clocks go forward that night.
+full.name = "Yard"; full.choose(.backyard); full.tracking = .loop; full.foods = all + [pill, powder]; full.carbGoal = 75; full.sodiumGoal = 500
+full.town = "Boise"; full.foundTown = Town(name: "Boise, ID", latitude: 43.6, longitude: -116.2, timeZone: "America/Boise")
+let night = CaffeinePick(day: 1, hour: 5, minute: 0, foodID: cola.id, servings: 2)
+full.caffeine = [night]
+check("a clock time stays right when the clocks change overnight", full.date(of: night, phone: eastern) == iso.date(from: "2027-03-14T11:00:00Z"))
+func pick(_ day: Int, _ hour: Int, _ minute: Int) -> CaffeinePick { CaffeinePick(day: day, hour: hour, minute: minute, foodID: cola.id, servings: 1) }
+check("caffeine can't be set for loop 1 or before the start", full.isTooEarly(pick(0, 7, 59)) && full.isTooEarly(pick(0, 2, 0)) && !full.isTooEarly(pick(0, 8, 0)) && !full.isTooEarly(pick(1, 2, 0)))
+let opening = full.firstCaffeinePick(phone: eastern)
+check("the time picker starts at loop 2", opening.day == 0 && opening.hour == 8 && opening.minute == 0)
+full.scheduled = [ScheduledItem(foodID: powder.id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .carried)]
+let fullBook = full.book(phone: eastern)!
+check("caffeine lands on the right loop, and only there", (1...40).filter { l in fullBook.due(inLoop: l).contains(where: \.isCaffeine) } == [22])
+check("ideas in setup count the schedule", fullBook.covered(inLoop: 2).carbs == 25 && fullBook.covered(inLoop: 3).carbs == 0)
+check("the whole setup saves and loads unchanged", try full.isAnswered(9) && JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(full)) == full)
+var moved = full; moved.start.hour = 9; moved.caffeine = [pick(0, 8, 30)]
+check("a caffeine time is flagged if the start moves past it", !moved.isAnswered(8) && !moved.isAnswered(9))
+full.removeFood(cola.id); full.removeFood(powder.id)
+check("deleting a food takes it out of the plan", full.caffeine.isEmpty && full.scheduled.isEmpty)
 
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

@@ -56,8 +56,66 @@ final class SetupTests: XCTestCase {
         app.launchArguments = []
         app.launch()
         XCTAssertTrue(app.buttons["From loop 12: 70 g carbs, 500 mg sodium"].waitForExistence(timeout: 10), "Goals are kept after closing the app")
+    }
+
+    private func text(_ part: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+    }
+
+    private func tile(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+
+    func testCaffeineAndSchedule() {
+        app.launchArguments = ["-startFresh", "-startAtCaffeine"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["When do you want caffeine?"].waitForExistence(timeout: 10))
+        app.buttons["Add a time"].tap()
+        XCTAssertTrue(tile("Caffeine gel").isSelected, "The only food with caffeine is already picked")
+        snap("17 Add caffeine")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("Caffeine gel, 1 serving, 35 mg caffeine").waitForExistence(timeout: 5))
+        snap("18 Caffeine")
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Goals from loop 12'")).firstMatch.waitForExistence(timeout: 5))
+
+        XCTAssertTrue(app.staticTexts["Anything on a schedule?"].waitForExistence(timeout: 5))
+        app.buttons["Add an item"].tap()
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        tile("Sodium pill").tap()
+        app.swipeUp()
+        app.buttons["By amount"].tap()
+        type("400", into: "Sodium, mg")
+        XCTAssertTrue(app.staticTexts["That's 2 servings."].waitForExistence(timeout: 3))
+        app.swipeUp()
+        type("2", into: "Every how many loops")
+        app.swipeUp()
+        app.buttons["Carried"].tap()
+        snap("19 Set a schedule")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("400 mg sodium (2 servings) every 2 loops, from loop 2. Carried.").waitForExistence(timeout: 5))
+
+        app.buttons["Add an item"].tap()
+        tile("Carb powder").tap()
+        app.swipeUp()
+        type("1", into: "Servings")
+        app.buttons["Certain loops"].tap()
+        type("1", into: "Which loops")
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "Nothing is planned for loop 1")
+        type("0-12", into: "Which loops")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(text("1 serving only on loops 10-12. At the stop.").waitForExistence(timeout: 5))
+        snap("20 Schedule")
+
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(text("only on loops 10-12").waitForExistence(timeout: 10), "The schedule is kept after closing the app")
+        tile("Carb powder").tap()
+        for _ in 0..<3 { app.swipeUp() }
+        app.buttons["Delete from schedule"].tap()
+        XCTAssertTrue(app.buttons["See my plan"].waitForExistence(timeout: 5))
+        XCTAssertFalse(text("only on loops 10-12").exists)
+        app.buttons["See my plan"].tap()
+        XCTAssertTrue(text("Reviewing and editing").waitForExistence(timeout: 5))
+        snap("21 Plan")
     }
 
     func testTypingEditingAndDeletingFoods() {
@@ -202,6 +260,9 @@ final class SetupTests: XCTestCase {
         type("60", into: "Carbs, g")
         type("400", into: "Sodium, mg")
         app.buttons["Next"].tap()
+        XCTAssertTrue(app.buttons["No caffeine"].waitForExistence(timeout: 5))
+        app.buttons["No caffeine"].tap()
+        app.buttons["See my plan"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Phoenix'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7:00'")).firstMatch.exists, "Shown in the race's own time")
         snap("9 Town saved")

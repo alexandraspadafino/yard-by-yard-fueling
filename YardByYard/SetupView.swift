@@ -92,16 +92,14 @@ private struct Questions: View {
     @State private var isSearching = false
     @State private var searchFailedFor: String?
     @State private var foodPage: FoodPage?
-    @State private var showsLaterGoals = false
+    @State private var planPage: PlanPage?
 
     var body: some View {
         switch foodPage {
         case nil:
-            // Temporary, until the caffeine question is built. Every answer stays in setup.
-            if showsLaterGoals {
-                LaterGoalsPage(draft: draft, back: { showsLaterGoals = false }) { draft.laterTarget = $0; showsLaterGoals = false }
-            } else if draft.step >= 8, let race = draft.race() {
-                RaceSavedView(book: RaceBook(race: race, foods: draft.foods, plan: draft.plan), back: back)
+            // Temporary, until the plan review is built. Every answer stays in setup.
+            if let planPage { planPageView(planPage) } else if draft.step >= 10, let book = draft.book() {
+                RaceSavedView(book: book, draft: draft, back: back)
             } else { question }
         case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
         case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
@@ -110,9 +108,33 @@ private struct Questions: View {
                 if let i = draft.foods.firstIndex(where: { $0.id == saved.id }) { draft.foods[i] = saved } else { draft.foods.append(saved) }
                 foodPage = nil
             } delete: {
-                draft.foods.removeAll { $0.id == food.id }
+                draft.removeFood(food.id)
                 foodPage = nil
             }
+        }
+    }
+
+    @ViewBuilder private func planPageView(_ page: PlanPage) -> some View {
+        let close = { planPage = nil }
+        switch page {
+        case .laterGoals:
+            LaterGoalsPage(draft: draft, back: close) { draft.laterTarget = $0; planPage = nil }
+        case .caffeine(let old):
+            CaffeinePage(draft: draft, pick: old, back: close) { new in
+                draft.caffeine = draft.caffeine.filter { $0.id != new.id } + [new]
+                planPage = nil
+            } delete: {
+                draft.caffeine.removeAll { $0.id == old?.id }
+                planPage = nil
+            }
+        case .schedule(let old):
+            SchedulePage(draft: draft, item: old, back: close) { new in
+                if let i = draft.scheduled.firstIndex(where: { $0.id == new.id }) { draft.scheduled[i] = new } else { draft.scheduled.append(new) }
+                planPage = nil
+            } delete: {
+                draft.scheduled.removeAll { $0.id == old?.id }
+                planPage = nil
+            } addFood: { planPage = nil; foodPage = .add }
         }
     }
 
@@ -126,13 +148,15 @@ private struct Questions: View {
                 case 4: tracking
                 case 5: reminder
                 case 6: FoodList(foods: $draft.foods) { foodPage = $0 }
-                default: GoalsQuestion(draft: $draft) { isTyping = false; showsLaterGoals = true }
+                case 7: GoalsQuestion(draft: $draft) { isTyping = false; planPage = .laterGoals }
+                case 8: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add })
+                default: ScheduleQuestion(draft: draft) { planPage = $0 }
                 }
             }
             .focused($isTyping)
         } footer: {
             Button(action: next) {
-                if isSearching { ProgressView().tint(Color(theme.onButton)) } else { Text("Next") }
+                if isSearching { ProgressView().tint(Color(theme.onButton)) } else { Text(nextTitle) }
             }
             .buttonStyle(MainButton())
             .disabled(!draft.isAnswered(draft.step) || isSearching)
@@ -140,14 +164,18 @@ private struct Questions: View {
     }
 
     private var title: String {
-        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?", "How much per \(section)?"][min(max(draft.step, 1), 7) - 1]
+        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?", "How much per \(section)?",
+         "When do you want caffeine?", "Anything on a schedule?"][min(max(draft.step, 1), 9) - 1]
     }
-    private var section: String { draft.tracking?.section ?? "loop" }
+    private var section: String { draft.section }
+    private var nextTitle: String { draft.step == 8 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 9 ? "See my plan" : "Next" }
     private var message: String? {
         switch draft.step {
         case 5: "The phone alerts you if nothing has been logged for this long."
         case 6: "Add everything in your plan. Star your favorites."
         case 7: "Your goals, starting with \(section) 2."
+        case 8: "Pick the times. The app brings it up on the \(section) when each time comes."
+        case 9: "Sodium pills, electrolytes, carb powder, water and caffeine."
         default: nil
         }
     }

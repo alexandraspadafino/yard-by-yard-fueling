@@ -39,8 +39,15 @@ public struct RaceDraft: Codable, Equatable, Sendable {
         return goal.isValid ? goal : nil
     }
 
-    public var plan: FuelingPlan {
-        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [$0] } ?? []) } ?? [])
+    private var scheduledItems: [ScheduledItem]?
+    public var scheduled: [ScheduledItem] {
+        get { scheduledItems ?? [] }
+        set { scheduledItems = newValue }
+    }
+    private var caffeinePicks: [CaffeinePick]?
+    public var caffeine: [CaffeinePick] {
+        get { caffeinePicks ?? [] }
+        set { caffeinePicks = newValue }
     }
 
     public init(start: DateComponents) { self.start = start }
@@ -73,15 +80,15 @@ public struct RaceDraft: Codable, Equatable, Sendable {
         case 4: return tracking != nil
         case 6: return !foods.isEmpty
         case 7: return goal != nil
+        case 8: return caffeine.allSatisfy { !isTooEarly($0) }
+        case 9: return isAnswered(8) && scheduled.allSatisfy { item in foods.first { $0.id == item.foodID }.flatMap(item.amount.servings) != nil }
         default: return true
         }
     }
 
     public func race(phoneTimeZone: TimeZone = .current) -> Race? {
         guard (1...5).allSatisfy(isAnswered), let kind, let tracking else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = foundTown?.timeZone.flatMap(TimeZone.init(identifier:)) ?? phoneTimeZone
-        guard let date = calendar.date(from: start) else { return nil }
+        guard let date = startDate(phone: phoneTimeZone) else { return nil }
         let typedTown = town.trimmingCharacters(in: .whitespacesAndNewlines)
         let format: RaceFormat = switch kind {
         case .distance: .distance(meters: raceDistance! * unit.meters)

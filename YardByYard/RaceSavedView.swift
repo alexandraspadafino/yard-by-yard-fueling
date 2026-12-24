@@ -1,15 +1,16 @@
 import SwiftUI
 import YardCore
 
-/// Temporary last page. The caffeine question goes here next.
+/// Temporary last page. The plan review goes here next.
 struct RaceSavedView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     let book: RaceBook
+    var draft: RaceDraft?
     var back: (() -> Void)?
 
     var body: some View {
-        SetupPage(title: book.race.name, message: "Saved on this phone. Caffeine times come next.", back: back) {
+        SetupPage(title: book.race.name, message: "Saved on this phone. Reviewing and editing the whole plan on one page comes next.", back: back) {
             VStack(spacing: 12) {
                 row("Start", start)
                 if let town = book.race.town { row("Town", town.name) }
@@ -19,6 +20,14 @@ struct RaceSavedView: View {
                 row("Reminder", book.race.reminderAfter.map { $0 < 3600 ? "\(Int($0 / 60)) minutes" : $0 == 3600 ? "1 hour" : "\(Int($0 / 3600)) hours" } ?? "None")
                 ForEach(book.plan.targets, id: \.startingLoop) { target in
                     row("Goals from \(book.race.tracking.section) \(target.startingLoop)", target.goal.text)
+                }
+                if let draft {
+                    ForEach(draft.scheduled) { item in
+                        if let food = book.foods[item.foodID] { row(food.name, item.text(food: food, section: draft.section)) }
+                    }
+                    ForEach(draft.sortedCaffeine) { pick in
+                        if let food = book.foods[pick.foodID] { row("Caffeine", "\(draft.timeText(pick)): \(food.name), \(servingsText(pick.servings))") }
+                    }
                 }
                 if !book.foods.isEmpty { row("Foods", "\(book.foods.count)") }
             }
