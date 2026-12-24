@@ -154,7 +154,7 @@ struct RacesPage: View {
     }
 }
 
-/// Who is helping, the colors, and ending the race.
+/// Who is helping, the reminder, the colors, and ending the race.
 struct CrewPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
@@ -166,6 +166,12 @@ struct CrewPage: View {
             Card {
                 Text("Crew sharing isn't ready yet. Everything is saved on this phone, and it works with no signal.")
                     .font(.yard(14.5)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+            }
+            if !book.hasEnded {
+                Text("Remind me if nothing is logged for").font(.yard(16, bold: true)).padding(.top, 6)
+                Segments(options: [("Off", nil), ("45 min", 2700), ("1 hour", 3600), ("2 hours", 7200)] as [(String, TimeInterval?)],
+                         selection: Binding { book.race.reminderAfter } set: { model.setReminder($0, in: book) })
+                if book.race.reminderAfter != nil { BlockedNote() }
             }
             Text("Colors").font(.yard(16, bold: true)).padding(.top, 6)
             Segments(options: [("Follow the sun", ColorChoice.sun), ("Always day", .day), ("Always night", .night)], selection: Bindable(model).colors)

@@ -223,6 +223,7 @@ struct StartPage: View {
             Text("Up next, \(section) 2").font(.yard(14.5, bold: true)).padding(.top, 4)
             LoopPlan(book: book, loop: 2)
             Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(OutlineButton())
+            if book.race.reminderAfter != nil { BlockedNote() }
             Button("Delete this race") { confirmsDelete = true }
                 .font(.yard(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color(theme.mutedInk))
         } footer: {
@@ -243,7 +244,10 @@ struct StartPage: View {
         } message: { Text("This deletes the race, its plan and its foods from this phone. It can't be undone.") }
     }
 
-    private func start() { model.change(book) { $0.start(at: .now) } }
+    private func start() {
+        model.change(book) { $0.start(at: .now) }
+        if book.race.reminderAfter != nil { Task { await model.reminders.ask() } }
+    }
 }
 
 /// The main race screen, while the athlete is out.

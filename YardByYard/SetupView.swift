@@ -175,7 +175,7 @@ private struct Questions: View {
     private var nextTitle: String { reopened?.upperBound == draft.step ? "Back to the plan" : draft.step == 8 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 9 ? "See my plan" : "Next" }
     private var message: String? {
         switch draft.step {
-        case 5: "The phone alerts you if nothing has been logged for this long."
+        case 5: "The phone alerts you if nothing has been logged for this long, starting with \(section) 2."
         case 6: "Add everything in your plan. Star your favorites."
         case 7: "Your goals, starting with \(section) 2."
         case 8: "Pick the times. The app brings it up on the \(section) when each time comes."
@@ -300,11 +300,15 @@ private struct Questions: View {
         }
     }
 
-    private var reminder: some View {
+    @ViewBuilder private var reminder: some View {
         LazyVGrid(columns: columns, spacing: 10) {
             ForEach([("No reminder", nil), ("45 minutes", 2700), ("1 hour", 3600), ("2 hours", 7200)] as [(String, TimeInterval?)], id: \.0) { title, time in
-                Tile(title: title, icon: time == nil ? "bell.slash" : "bell", isOn: draft.reminderAfter == time) { draft.reminderAfter = time }
+                Tile(title: title, icon: time == nil ? "bell.slash" : "bell", isOn: draft.reminderAfter == time) {
+                    draft.reminderAfter = time
+                    if time != nil { Task { await model.reminders.ask() } }
+                }
             }
         }
+        if draft.reminderAfter != nil { BlockedNote() }
     }
 }

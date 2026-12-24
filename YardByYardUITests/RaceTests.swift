@@ -210,4 +210,40 @@ final class RaceTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["26 loops"].waitForExistence(timeout: 5))
         snap("54 Long summary")
     }
+
+    /// Waits for real alerts from iOS, with the app open and then closed.
+    func testReminder() {
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app.launchArguments = ["-startFresh", "-startAtRace", "-quickReminder"]
+        app.launch()
+        tap("Athlete is in")
+        XCTAssertTrue(app.buttons["Log this"].waitForExistence(timeout: 5))
+        sleep(1)
+        tap("Done")
+        tap("Crew tab")
+        app.buttons["1 hour"].tap()
+        if phone.buttons["Allow"].waitForExistence(timeout: 3) { phone.buttons["Allow"].tap() }
+        snap("60 Reminder choice")
+        let alert = phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nothing logged for'")).firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 25), "Alerts while the app is open")
+        XCUIDevice.shared.press(.home)
+        app.terminate()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(alert.waitForExistence(timeout: 25), "Alerts while the app is closed")
+        snapPhone("61 Reminder")
+        // Off means off.
+        app.launchArguments = ["-quickReminder"]
+        app.launch()
+        tap("Crew tab")
+        app.buttons["Off"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
+        XCTAssertFalse(alert.waitForExistence(timeout: 14))
+    }
+
+    private func snapPhone(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

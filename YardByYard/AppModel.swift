@@ -20,11 +20,30 @@ final class AppModel {
         var colors: ColorChoice?
     }
 
-    private var saved = Saved() { didSet { if saved != oldValue { save() } } }
+    private var saved = Saved() { didSet { if saved != oldValue { save(); planReminders() } } }
     /// Setup reopens by itself when there are unfinished answers.
     private(set) var isInSetup = true
     var saveFailed = false
     var loadFailed = false
+
+    let reminders = Reminders()
+
+    /// Called after every change, and whenever the app opens.
+    func planReminders() {
+        guard var book = goingBook else { return reminders.plan([], for: "") }
+        #if DEBUG
+        if CommandLine.arguments.contains("-quickReminder"), book.race.reminderAfter != nil { book.race.reminderAfter = 10 }
+        #endif
+        reminders.plan(book.reminders(after: .now), for: book.race.name)
+    }
+
+    func setReminder(_ after: TimeInterval?, in book: RaceBook) {
+        var next = saved
+        next.setups?[book.id]?.reminderAfter = after
+        if let i = next.books.firstIndex(where: { $0.id == book.id }) { next.books[i].race.reminderAfter = after }
+        saved = next
+        if after != nil { Task { await reminders.ask() } }
+    }
 
     var draft: RaceDraft? {
         get { saved.draft }

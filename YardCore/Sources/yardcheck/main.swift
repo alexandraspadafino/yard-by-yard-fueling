@@ -367,5 +367,22 @@ check("a sodium pill doesn't make the carbs look incomplete", !pills.chart(.carb
 pills.log.log(unfilled.id, loop: 2, by: "Sam", device: "sam", at: t0)
 check("a food with nothing filled in does", pills.chart(.carbs, at: t0).last!.mayBeMore && pills.raceTotal().missing.contains(.carbs))
 
+// Reminder
+var quiet = fullBook; quiet.race.reminderAfter = 3600; quiet.start(at: t0)
+check("no reminder on loop 1", quiet.reminders(after: t0 + 9000).isEmpty)
+quiet.log.athleteIsIn(from: 1, at: t0 + 3000, device: "sam")
+check("the reminder counts from the start of loop 2, then repeats", quiet.reminders(after: t0 + 3001, limit: 2) == [Reminder(at: t0 + 6600, quiet: 3600), Reminder(at: t0 + 10200, quiet: 7200)])
+let late = quiet.log.log(gel.id, loop: 2, by: "Sam", device: "sam", at: t0 + 4000)!
+check("logging starts the reminder again", quiet.reminders(after: t0 + 4001).first?.at == t0 + 7600)
+check("a missed reminder isn't sent late", quiet.reminders(after: t0 + 7600).first == Reminder(at: t0 + 11200, quiet: 7200))
+quiet.log.delete(late, device: "sam")
+check("undoing a log puts the reminder back", quiet.reminders(after: t0 + 4001).first?.at == t0 + 6600)
+quiet.race.reminderAfter = nil
+check("no reminder unless it was chosen", quiet.reminders(after: t0 + 4001).isEmpty)
+quiet.race.reminderAfter = 3600; quiet.end(at: t0 + 5000, meters: nil, now: t0 + 5000)
+check("no reminder after the race", quiet.reminders(after: t0 + 5001).isEmpty)
+var byClock = RaceBook(race: Race(name: "6h", scheduledStart: t0, format: .fixedTime, tracking: .time(hours: 1), reminderAfter: 2700), foods: all, plan: plan); byClock.start(at: t0)
+check("by time, the reminder counts from hour 2", byClock.reminders(after: t0 + 60).first?.at == t0 + 6300)
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

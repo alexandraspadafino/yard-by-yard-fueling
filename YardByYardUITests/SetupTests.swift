@@ -267,6 +267,8 @@ final class SetupTests: XCTestCase {
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["Want a reminder?"].waitForExistence(timeout: 5))
         app.buttons["1 hour"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
         snap("6 Reminder")
         app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["What are you fueling with?"].waitForExistence(timeout: 5))

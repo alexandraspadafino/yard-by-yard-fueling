@@ -15,6 +15,10 @@ struct BarcodeScanner: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> DataScannerViewController {
         let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])], isHighlightingEnabled: true)
         scanner.delegate = context.coordinator
+        // The first try can come before the page is on screen, when the camera refuses to start.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak scanner] in
+            if let scanner, scanner.view.window != nil, !scanner.isScanning { try? scanner.startScanning() }
+        }
         return scanner
     }
 

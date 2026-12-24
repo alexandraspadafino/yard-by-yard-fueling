@@ -4,6 +4,7 @@ import YardCore
 @main
 struct YardByYardApp: App {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -19,6 +20,11 @@ struct YardByYardApp: App {
                 }
             }
             .environment(model)
+            .onChange(of: phase, initial: true) {
+                guard phase == .active else { return }
+                model.planReminders()
+                Task { await model.reminders.check() }
+            }
             .alert("Your changes aren't being saved", isPresented: $model.saveFailed) {
                 Button("OK") {}
             } message: {
