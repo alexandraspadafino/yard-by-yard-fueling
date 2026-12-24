@@ -176,18 +176,47 @@ for _ in 0..<500 {
     hourlyOK = hourlyOK && windows.count == 15 && zip(windows, windows.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound } && given == expected
 }
 check("500 random trail races: no hourly item skipped or sent twice", hourlyOK)
-let timed = RaceBook(race: Race(name: "24h", scheduledStart: t0, format: .fixedTime(hours: 24), tracking: .time(hours: 2)))
+let timed = RaceBook(race: Race(name: "24h", scheduledStart: t0, format: .fixedTime, tracking: .time(hours: 2)))
 check("time tracking moves on by the clock", timed.currentLoop(at: t0 - 60) == 1 && timed.currentLoop(at: t0 + 1.9 * hour) == 1 && timed.currentLoop(at: t0 + 2 * hour) == 2)
 check("race saves and loads unchanged", try JSONDecoder().decode(RaceBook.self, from: JSONEncoder().encode(yard)) == yard)
 
 // Light: New York on December 24, 2026. Sunrise 7:18 am and sunset 4:33 pm Eastern.
 let iso = ISO8601DateFormatter()
-func newYork(_ s: String) -> Double { Sky.sunElevation(at: iso.date(from: s)!, latitude: 40.7128, longitude: -74.006) }
-print(String(format: "       sun at sunrise %.2f, sunset %.2f, noon %.2f degrees", newYork("2026-12-24T12:18:00Z"), newYork("2026-12-24T21:33:00Z"), newYork("2026-12-24T16:56:00Z")))
-check("sunrise and sunset match New York to within a few minutes", abs(newYork("2026-12-24T12:18:00Z") + 0.83) < 0.5 && abs(newYork("2026-12-24T21:33:00Z") + 0.83) < 0.5)
-let mixes = stride(from: -30.0, through: 60, by: 0.1).map { Sky.mix(sunElevation: $0) }
-check("colors blend with no sudden switch", mixes.allSatisfy { abs($0.night + $0.twilight + $0.day - 1) < 1e-9 }
-    && zip(mixes, mixes.dropFirst()).allSatisfy { abs($0.night - $1.night) < 0.02 && abs($0.twilight - $1.twilight) < 0.02 && abs($0.day - $1.day) < 0.02 })
+func newYork(_ s: String) -> SunClock { SunClock(at: iso.date(from: s)!, latitude: 40.7128, longitude: -74.006) }
+let up = newYork("2026-12-24T12:18:00Z"), down = newYork("2026-12-24T21:33:00Z")
+check("sunrise and sunset match New York to within 3 minutes", abs(up.minutes + up.halfDay) < 3 && abs(down.minutes - down.halfDay) < 3)
+let june = iso.date(from: "2026-06-21T12:00:00Z")!, december = iso.date(from: "2026-12-21T12:00:00Z")!
+check("midnight sun and polar night are handled", SunClock(at: june, latitude: 78, longitude: 15).halfDay == 720 && SunClock(at: december, latitude: 78, longitude: 15).halfDay == 0)
+
+var worstText = 99.0, worstButton = 99.0, biggestStep = 0.0
+for half in [90.0, 200, 322, 450, 600] {
+    var last: Theme?
+    for m in stride(from: -720.0, through: 720, by: 1) {
+        let t = Theme(SunClock(minutes: m, halfDay: half))
+        worstText = min(worstText, t.ink.contrast(with: t.background), t.mutedInk.contrast(with: t.background), t.cardInk.contrast(with: t.card), t.cardMutedInk.contrast(with: t.card))
+        worstButton = min(worstButton, t.onButton.contrast(with: t.button), t.onAccent.contrast(with: t.accent))
+        if let last, half >= 200, half <= 600 {
+            for (a, b) in zip(last.colors, t.colors) { biggestStep = max(biggestStep, abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) }
+        }
+        last = t
+    }
+}
+print(String(format: "       lowest contrast: text %.2f, buttons %.2f. Biggest color change in one minute: %.0f%%", worstText, worstButton, biggestStep * 100))
+check("text and buttons stay readable every minute of the day", worstText >= 4 && worstButton >= 4)
+check("colors blend with no sudden switch", biggestStep < 0.1)
+
+// Race questions
+var draft = RaceDraft(start: DateComponents(year: 2027, month: 2, day: 20, hour: 7, minute: 0))
+check("questions can't be skipped", !draft.isAnswered(1) && !draft.isAnswered(3) && !draft.isAnswered(4) && draft.race() == nil)
+draft.name = " Pine Hollow Backyard "; draft.choose(.backyard); draft.tracking = .loop
+draft.town = "Boise"; draft.foundTown = Town(name: "Boise, ID", latitude: 43.6, longitude: -116.2, timeZone: "America/Boise")
+let eastern = TimeZone(identifier: "America/New_York")!
+check("start time uses the race town's time zone, not the phone's", draft.race(phoneTimeZone: eastern)?.scheduledStart == iso.date(from: "2027-02-20T14:00:00Z"))
+draft.use(.kilometers); let km = draft.loopDistance; draft.use(.miles)
+check("a backyard loop is 4.17 miles or 6.71 km", km == 6.71 && draft.loopDistance == 4.17 && draft.race()?.name == "Pine Hollow Backyard")
+draft.choose(.distance); draft.raceDistance = 100
+check("a distance race can have no loops", draft.isAnswered(3) && draft.race()?.loopMeters == nil && draft.race()?.format == .distance(meters: 160934.4))
+check("answers save and load unchanged", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)) == draft)
 
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

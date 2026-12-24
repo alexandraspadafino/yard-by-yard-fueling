@@ -1,0 +1,32 @@
+import SwiftUI
+import YardCore
+
+@main
+struct YardByYardApp: App {
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                if model.draft != nil {
+                    SetupView().environment(\.theme, Theme(.midday))
+                } else if let book = model.books.last {
+                    RaceSavedView(book: book).environment(\.theme, Theme(.midday))
+                } else {
+                    WelcomeView().environment(\.theme, Theme(.sunrise))
+                }
+            }
+            .environment(model)
+            .alert("Your changes aren't being saved", isPresented: $model.saveFailed) {
+                Button("OK") {}
+            } message: {
+                Text("The phone may be out of storage. Free up some space, then make any change to try again.")
+            }
+            .alert("Your saved races couldn't be opened", isPresented: $model.loadFailed) {
+                Button("OK") {}
+            } message: {
+                Text("The file was kept on this phone, and the app started a new one.")
+            }
+        }
+    }
+}

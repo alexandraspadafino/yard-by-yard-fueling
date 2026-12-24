@@ -2,15 +2,18 @@ import Foundation
 
 public struct Town: Codable, Equatable, Sendable {
     public var name: String
-    public var latitude, longitude: Double
-    public init(name: String, latitude: Double, longitude: Double) {
-        self.name = name; self.latitude = latitude; self.longitude = longitude
+    /// nil when the town couldn't be looked up, for example with no signal.
+    public var latitude, longitude: Double?
+    /// Such as "America/New_York".
+    public var timeZone: String?
+    public init(name: String, latitude: Double? = nil, longitude: Double? = nil, timeZone: String? = nil) {
+        self.name = name; self.latitude = latitude; self.longitude = longitude; self.timeZone = timeZone
     }
 }
 
 public enum RaceFormat: Codable, Equatable, Sendable {
     case distance(meters: Double)
-    case fixedTime(hours: Double)
+    case fixedTime
     case backyard
 }
 
@@ -32,15 +35,17 @@ public struct Race: Codable, Equatable, Identifiable, Sendable {
     public var format: RaceFormat
     public var tracking: Tracking
     public var loopMeters: Double?
+    /// How distances are shown.
+    public var unit: DistanceUnit
     public var town: Town?
     /// Remind when nothing has been logged for this long. nil is off.
     public var reminderAfter: TimeInterval?
 
     public init(id: UUID = UUID(), name: String, scheduledStart: Date, format: RaceFormat, tracking: Tracking,
-                loopMeters: Double? = nil, town: Town? = nil, reminderAfter: TimeInterval? = nil) {
+                loopMeters: Double? = nil, unit: DistanceUnit = .miles, town: Town? = nil, reminderAfter: TimeInterval? = nil) {
         self.id = id; self.name = name; self.scheduledStart = scheduledStart; self.format = format
         self.tracking = tracking; self.loopMeters = loopMeters ?? (format == .backyard ? Self.backyardLoopMeters : nil)
-        self.town = town; self.reminderAfter = reminderAfter
+        self.unit = unit; self.town = town; self.reminderAfter = reminderAfter
     }
 
     public var start: Date { actualStart ?? scheduledStart }

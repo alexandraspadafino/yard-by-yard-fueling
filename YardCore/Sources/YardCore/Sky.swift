@@ -1,35 +1,31 @@
 import Foundation
 
-/// Works out the light from the race's town and the time, with no signal or location needed.
-public enum Sky {
-    /// The sun's height above the horizon in degrees. Sunrise and sunset are at about -0.8.
-    public static func sunElevation(at date: Date, latitude: Double, longitude: Double) -> Double {
+/// Where the sun is, worked out from the race's town and the time, with no signal or location tracking.
+public struct SunClock: Equatable, Sendable {
+    /// Minutes from the middle of the solar day, -720 to 720.
+    public let minutes: Double
+    /// Minutes from sunrise to the middle of the day, and from there to sunset. 0 when the sun never rises, 720 when it never sets.
+    public let halfDay: Double
+
+    public init(minutes: Double, halfDay: Double) { self.minutes = minutes; self.halfDay = halfDay }
+
+    public init(at date: Date, latitude: Double, longitude: Double) {
         let rad = Double.pi / 180
         let days = date.timeIntervalSince1970 / 86400 - 10957.5 // since noon UTC, January 1, 2000
         let g = (357.529 + 0.98560028 * days) * rad
         let sunLongitude = (280.459 + 0.98564736 * days + 1.915 * sin(g) + 0.020 * sin(2 * g)) * rad
-        let tilt = (23.439 - 0.00000036 * days) * rad
-        let rightAscension = atan2(cos(tilt) * sin(sunLongitude), cos(sunLongitude))
+        let tilt = 23.439 * rad
+        let rightAscension = atan2(cos(tilt) * sin(sunLongitude), cos(sunLongitude)) / rad
         let declination = asin(sin(tilt) * sin(sunLongitude))
-        let siderealDegrees = (280.46062 + 360.98564737 * days).truncatingRemainder(dividingBy: 360)
-        let hourAngle = (siderealDegrees + longitude) * rad - rightAscension
-        let lat = latitude * rad
-        return asin(sin(lat) * sin(declination) + cos(lat) * cos(declination) * cos(hourAngle)) / rad
+        let hourAngle = (280.46062 + 360.98564737 * days + longitude - rightAscension).remainder(dividingBy: 360)
+        let lat = min(89.9, max(-89.9, latitude)) * rad
+        let cosHalf = (sin(-0.833 * rad) - sin(lat) * sin(declination)) / (cos(lat) * cos(declination))
+        minutes = hourAngle * 4
+        halfDay = acos(min(1, max(-1, cosHalf))) / rad * 4
     }
 
-    /// How much of each color set to show. The three always add up to 1.
-    public struct Mix: Equatable, Sendable {
-        public let night, twilight, day: Double
-    }
-
-    /// Night below -10 degrees, full pink and orange around the horizon, day above 10, blended smoothly between.
-    public static func mix(sunElevation: Double) -> Mix {
-        func smooth(_ x: Double) -> Double { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
-        if sunElevation < -1 {
-            let up = smooth((sunElevation + 10) / 9)
-            return Mix(night: 1 - up, twilight: up, day: 0)
-        }
-        let up = smooth((sunElevation - 1) / 9)
-        return Mix(night: 0, twilight: 1 - up, day: up)
-    }
+    /// Setup screens stay in daytime colors, and Welcome is always a sunrise.
+    public static let midday = SunClock(minutes: 0, halfDay: 322)
+    public static let sunrise = SunClock(minutes: -312, halfDay: 322)
+    public static let midnight = SunClock(minutes: 720, halfDay: 322)
 }
