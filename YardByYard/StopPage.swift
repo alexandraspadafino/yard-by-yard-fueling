@@ -50,6 +50,7 @@ struct StopPage: View {
     @Environment(\.theme) private var theme
     let book: RaceBook
     let loop: Int
+    let now: Date
     @State private var ideas: [Suggestion]?
     @State private var shown = 0
     @State private var picks = false
@@ -62,6 +63,7 @@ struct StopPage: View {
     var body: some View {
         let logged = book.log.entries(inLoop: loop)
         RacePage(title: "\(section.capitalized) \(loop)", done: { model.closeStop(book) }) {
+            if loop == book.log.currentLoop, let rest = book.breakNow(at: now) { BreakLine(book: book, rest: rest) }
             GoalBars(book: book, loop: loop)
             if book.plan.goal(forLoop: loop) != nil, !book.hasLoggedFood(inLoop: loop) { suggestion }
             if book.hasLoggedFood(inLoop: loop) { loggedCard(logged) }

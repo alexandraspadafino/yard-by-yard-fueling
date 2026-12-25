@@ -63,6 +63,7 @@ The targets and schedule continue until the race ends.
 ### 6. Race day
 - [x] Before the start: the fueling plan, with nothing to take on loop 1
 - [x] **Start race** button; the start time can be corrected
+- [x] The race, each loop and each break are timed. **Athlete is in** starts the break. In a backyard race the break ends when the next loop starts; in other races it ends with **Athlete is out**. Added December 24, 2026.
 - [x] Main screen shows this loop's carbs and sodium against their targets, plus all other macros
 
 ### 7. "Athlete is in"
@@ -79,6 +80,7 @@ Simplified on December 24, 2026. This screen must stay simple: crew uses it tire
 - [x] Chart of any macro for every loop, with the carb and sodium targets marked
 - [x] List of entries by loop, with time and who logged them
 - [x] Correct or delete an entry
+- [x] Times: how long each loop and break took, with averages. Any time can be corrected.
 
 ### 9. Finish
 - [x] **End race**, with a confirmation

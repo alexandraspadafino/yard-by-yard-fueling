@@ -165,14 +165,20 @@ struct FixEntry: View {
     }
 }
 
-/// Switches between the chart and the entries, so a long race never means scrolling past one to reach the other.
+/// Switches between the chart, the entries and the times, so a long race never means scrolling past one to reach the other.
 struct LogContent: View {
     let book: RaceBook
     let now: Date
-    @State private var showsEntries = false
+    private enum Part { case chart, entries, times }
+    @State private var part = Part.chart
 
     var body: some View {
-        Segments(options: [("Chart", false), ("Entries", true)], selection: $showsEntries)
-        if showsEntries { EntryList(book: book, now: now) } else { LoopChart(book: book, now: now) }
+        // Without "Athlete is in", there are no loop or break times to show.
+        Segments(options: [("Chart", .chart), ("Entries", .entries)] + (book.race.advancesByClock ? [] : [("Times", .times)]), selection: $part)
+        switch part {
+        case .chart: LoopChart(book: book, now: now)
+        case .entries: EntryList(book: book, now: now)
+        case .times: TimesList(book: book, now: now)
+        }
     }
 }

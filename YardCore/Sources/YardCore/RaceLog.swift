@@ -45,10 +45,14 @@ public struct RaceLog: Codable, Equatable, Sendable {
     private var savedNotes: [UUID: Note]?
     private var allNotes: [UUID: Note] { savedNotes ?? [:] }
 
+    /// When the athlete left the stop, keyed by the loop they had come in from. Optional, so older races still open.
+    private var savedDepartures: [Int: Arrival]?
+    private var departures: [Int: Arrival] { savedDepartures ?? [:] }
+
     public init() {}
 
     private var highestCounter: Int {
-        max(allNotes.values.map(\.stamp.counter).max() ?? 0, entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
+        max(departures.values.map(\.stamp.counter).max() ?? 0, allNotes.values.map(\.stamp.counter).max() ?? 0, entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
     }
 
     private func nextStamp(_ device: String) -> Stamp { Stamp(counter: highestCounter + 1, device: device) }
@@ -99,6 +103,35 @@ public struct RaceLog: Codable, Equatable, Sendable {
         return true
     }
 
+    /// When the athlete went back out after `loop`. nil if nobody said, or if it's older than a corrected arrival.
+    public func wentOut(after loop: Int) -> Date? {
+        guard let arrival = arrivals[loop], !arrival.isUndone, let out = departures[loop], !out.isUndone, out.at >= arrival.at else { return nil }
+        return out.at
+    }
+
+    @discardableResult
+    public mutating func athleteIsOut(after loop: Int, at date: Date, device: String) -> Bool {
+        guard loop == currentLoop - 1, let arrival = arrivals[loop], date >= arrival.at, wentOut(after: loop) == nil else { return false }
+        savedDepartures = departures.merging([loop: Arrival(at: date, isUndone: false, stamp: nextStamp(device))]) { $1 }
+        return true
+    }
+
+    public mutating func undoDeparture(after loop: Int, device: String) {
+        guard loop == currentLoop - 1, var out = departures[loop], !out.isUndone else { return }
+        out.isUndone = true
+        out.stamp = nextStamp(device)
+        savedDepartures?[loop] = out
+    }
+
+    /// Only for corrections that RaceBook has checked.
+    mutating func setTimes(ofLoop loop: Int, cameIn: Date, wentOut: Date?, device: String) {
+        guard let arrival = arrivals[loop], !arrival.isUndone else { return }
+        if arrival.at != cameIn { arrivals[loop] = Arrival(at: cameIn, isUndone: false, stamp: nextStamp(device)) }
+        if let wentOut, departures[loop]?.at != wentOut || departures[loop]?.isUndone == true {
+            savedDepartures = departures.merging([loop: Arrival(at: wentOut, isUndone: false, stamp: nextStamp(device))]) { $1 }
+        }
+    }
+
     @discardableResult
     public mutating func addNote(_ text: String, feelings: [Feeling], loop: Int, by person: String, device: String, at date: Date) -> UUID? {
         guard loop >= 1, !text.isEmpty || !feelings.isEmpty else { return nil }
@@ -120,6 +153,9 @@ public struct RaceLog: Codable, Equatable, Sendable {
     public mutating func merge(_ other: RaceLog) {
         entries.merge(other.entries) { $0.stamp >= $1.stamp ? $0 : $1 }
         arrivals.merge(other.arrivals) { $0.stamp >= $1.stamp ? $0 : $1 }
+        if savedDepartures != nil || other.savedDepartures != nil {
+            savedDepartures = departures.merging(other.departures) { $0.stamp >= $1.stamp ? $0 : $1 }
+        }
         if savedNotes != nil || other.savedNotes != nil { savedNotes = allNotes.merging(other.allNotes) { $0.stamp >= $1.stamp ? $0 : $1 } }
     }
 

@@ -28,13 +28,14 @@ struct RaceView: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { time in
+        // In step with the start, so a backyard loop changes over exactly on the hour.
+        TimelineView(.periodic(from: book.race.start.addingTimeInterval((Date.now.timeIntervalSince(book.race.start) / 30).rounded(.down) * 30), by: 30)) { time in
             let theme = Theme(clock(time.date)), stop = book.hasEnded ? nil : model.openStop(book)
             VStack(spacing: 0) {
                 if book.hasEnded {
                     SummaryPage(book: book)
                 } else if let stop {
-                    StopPage(book: book, loop: stop).id(stop)
+                    StopPage(book: book, loop: stop, now: time.date).id(stop)
                 } else {
                     switch tab {
                     case .race:
@@ -260,7 +261,9 @@ struct UnderWayPage: View {
 
     var body: some View {
         let loop = book.currentLoop(at: now), section = book.race.tracking.section
+        let onBreak = book.breakNow(at: now) != nil, last = loop - 1
         RacePage(title: "\(section.capitalized) \(loop)") {
+            ClockCard(book: book, now: now)
             if loop == 1 {
                 Text("Nothing to take on \(section) 1").font(.yard(18, bold: true))
                 Text("Up next, \(section) 2").font(.yard(14.5, bold: true))
@@ -271,10 +274,7 @@ struct UnderWayPage: View {
                 scheduled(loop, section)
             }
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    (Text("Race time ") + Text(book.race.start, style: .timer)).font(.yard(14.5, bold: true)).monospacedDigit()
-                    Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-                }
+                Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
                 Spacer()
                 Button("Fix start time") { fixesStart = true }.font(.yard(14, bold: true)).frame(minHeight: 44)
             }
@@ -286,8 +286,15 @@ struct UnderWayPage: View {
         } footer: {
             if book.race.advancesByClock {
                 Button("Log food") { model.openStop(book, loop: loop) }.buttonStyle(MainButton())
+            } else if onBreak, !book.clockStartsLoops {
+                Button("Athlete is out") { model.athleteIsOut(book, after: last) }.buttonStyle(MainButton())
+                // For when nobody tapped it as they left.
+                Button("Already back from \(section) \(loop)") { model.athleteIsIn(book, from: loop) }.font(.yard(14.5, bold: true)).frame(minHeight: 44)
             } else {
                 Button("Athlete is in") { model.athleteIsIn(book, from: loop) }.buttonStyle(MainButton())
+                if let out = book.log.wentOut(after: last), !book.clockStartsLoops, now.timeIntervalSince(out) < 600 {
+                    Button("Athlete isn't out yet") { model.undoDeparture(book, after: last) }.font(.yard(14.5, bold: true)).frame(minHeight: 44)
+                }
             }
         }
         .sheet(isPresented: $fixesStart) { FixStart(book: book).environment(\.theme, theme).presentationDetents([.medium, .large]) }

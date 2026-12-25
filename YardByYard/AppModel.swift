@@ -99,6 +99,7 @@ final class AppModel {
                 draft?.step = 8
             }
             if CommandLine.arguments.contains("-startAtRace"), let foods = draft?.foods {
+                if CommandLine.arguments.contains("-trail") { draft?.choose(.distance); draft?.raceDistance = 50; draft?.loopDistance = 5 }
                 if CommandLine.arguments.contains("-byTime") { draft?.tracking = .time(hours: 1) }
                 draft?.scheduled = [ScheduledItem(foodID: foods[6].id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .atStop),
                                     ScheduledItem(foodID: foods[7].id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .carried)]
@@ -252,6 +253,23 @@ final class AppModel {
         var isIn = false
         change(book) { isIn = $0.log.athleteIsIn(from: loop, at: .now, device: device) }
         if isIn { openStop(book, loop: loop + 1) }
+    }
+
+    func athleteIsOut(_ book: RaceBook, after loop: Int) {
+        let device = device
+        change(book) { $0.log.athleteIsOut(after: loop, at: .now, device: device) }
+    }
+
+    func undoDeparture(_ book: RaceBook, after loop: Int) {
+        let device = device
+        change(book) { $0.log.undoDeparture(after: loop, device: device) }
+    }
+
+    func fixTimes(_ book: RaceBook, loop: Int, cameIn: Date, wentOut: Date?) -> Bool {
+        let device = device
+        var ok = false
+        change(book) { ok = $0.fixTimes(ofLoop: loop, cameIn: cameIn, wentOut: wentOut, device: device, now: .now) }
+        return ok
     }
 
     func undoArrival(_ book: RaceBook, into loop: Int) {

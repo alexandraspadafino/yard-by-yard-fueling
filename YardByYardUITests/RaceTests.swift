@@ -29,6 +29,7 @@ final class RaceTests: XCTestCase {
         tap("Athlete is in")
         XCTAssertTrue(app.staticTexts["Loop 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Log this"].waitForExistence(timeout: 5))
+        XCTAssertTrue(text("Loop 2 starts in").exists)
         snap("30 Athlete is in")
         sleep(1) // The page ignores taps for its first half second.
 
@@ -203,6 +204,9 @@ final class RaceTests: XCTestCase {
         snap("52 Not listed")
         app.buttons["Entries"].tap()
         snap("53 Long entries")
+        app.buttons["Times"].tap()
+        XCTAssertTrue(text("Loop 26: ").waitForExistence(timeout: 5))
+        snap("55 Long times")
         tap("Crew tab")
         tap("End race")
         XCTAssertTrue(text("come in from 26 loops").waitForExistence(timeout: 5))
@@ -238,6 +242,44 @@ final class RaceTests: XCTestCase {
         app.buttons["Off"].tap()
         XCTAssertTrue(alert.waitForNonExistence(timeout: 15))
         XCTAssertFalse(alert.waitForExistence(timeout: 14))
+    }
+
+    func testLoopAndBreakTimes() {
+        app.launchArguments = ["-startFresh", "-startAtRace", "-trail"]
+        app.launch()
+        XCTAssertTrue(text("Race time").waitForExistence(timeout: 10))
+        tap("Athlete is in")
+        XCTAssertTrue(text("Break ").waitForExistence(timeout: 5))
+        sleep(1)
+        snap("70 Break")
+        tap("Done")
+        XCTAssertFalse(app.buttons["Athlete is in"].exists)
+        XCTAssertTrue(app.buttons["Already back from loop 2"].exists)
+        snap("71 On break")
+        tap("Athlete is out")
+        XCTAssertTrue(text("Loop 2 time").waitForExistence(timeout: 5))
+        snap("72 Out")
+        tap("Athlete isn't out yet")
+        tap("Athlete is out")
+        tap("Athlete is in")
+        XCTAssertTrue(app.staticTexts["Loop 3"].waitForExistence(timeout: 5))
+        sleep(1)
+        tap("Done")
+        // Nobody tapped Athlete is out this time.
+        tap("Already back from loop 3")
+        XCTAssertTrue(app.staticTexts["Loop 4"].waitForExistence(timeout: 5))
+        sleep(1)
+        tap("Done")
+        tap("Log tab")
+        app.buttons["Times"].tap()
+        XCTAssertTrue(text("Loop 3: not recorded").waitForExistence(timeout: 5))
+        XCTAssertTrue(text("break not recorded").exists)
+        snap("73 Times")
+        text("break not recorded").tap()
+        tap("Add when they went out")
+        snap("74 Fix times")
+        tap("Save")
+        XCTAssertTrue(text("Loop 3: not recorded").waitForNonExistence(timeout: 5))
     }
 
     private func snapPhone(_ name: String) {
