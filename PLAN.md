@@ -24,7 +24,7 @@ Checked steps were confirmed on December 24, 2026. This list is the source of tr
 - [x] No account needed yet
 
 ### 2. Race details, one question at a time with a progress bar
-- [x] Race name, date, start time and town. The race name can be picked from a list built into the app (Western States, Leadville Trail 100, Badwater 135, with more added in updates); picking one fills in the name, town, kind and distance, and the athlete still sets the date and start time. Any other race is typed in. The town is only used to work out sunrise and sunset. Added December 25, 2026.
+- [x] Race name, date, start time and town, typed in (no race lookup). The town is only used to work out sunrise and sunset.
 - [x] Race type: distance, fixed time or backyard, with the distance of each loop on the same screen, in miles or kilometers. A backyard loop is filled in as 4.17 miles. Distance races also ask for the race distance.
 - [x] Track by: loop, aid station, time or no split
 - [x] Optional reminder if nothing is logged for a chosen length of time
