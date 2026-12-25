@@ -64,6 +64,23 @@ final class AppModel {
         set { saved.colors = newValue }
     }
 
+    /// Where the sun is, for every screen: the Colors setting first, then the race's town, then the phone's own clock.
+    func sky(at now: Date, for race: Race? = nil) -> SunClock {
+        switch colors {
+        case .day: return .midday
+        case .night: return .midnight
+        case .sun:
+            #if DEBUG
+            // Lets tests look at any time of day.
+            if CommandLine.arguments.contains("-atNight") { return .midnight }
+            if CommandLine.arguments.contains("-atDay") { return .midday }
+            if CommandLine.arguments.contains("-atSunrise") { return .sunrise }
+            if CommandLine.arguments.contains("-atDusk") { return SunClock(minutes: 339, halfDay: 322) }
+            #endif
+            return race?.sunClock(at: now) ?? SunClock(at: now, timeZone: .current)
+        }
+    }
+
     private let file: URL
 
     init() {

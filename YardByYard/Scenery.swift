@@ -26,6 +26,11 @@ private extension GraphicsContext {
         fill(p, with: .color(color))
     }
 
+    /// Stars that fade in as it gets dark.
+    func drawStars(_ points: [(CGFloat, CGFloat)], theme: Theme) {
+        for (x, y) in points { drawSun(x: x, y: y, radius: 2, color: Color(RGB(0xfffdfb)).opacity(theme.darkness)) }
+    }
+
     func drawSun(x: CGFloat, y: CGFloat, radius: CGFloat, color: Color) {
         fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(color))
     }
@@ -61,6 +66,7 @@ struct TrailScene: View, Animatable {
             }
             c.fill(Path(CGRect(x: 0, y: 0, width: 390, height: h)),
                    with: .linearGradient(Gradient(colors: [Color(theme.skyTop), Color(theme.skyBottom)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+            c.drawStars([(28, 62), (74, 96), (112, 58), (268, 72), (306, 100), (348, 60), (376, 92)], theme: theme)
             c.drawSun(x: 196, y: b - 72, radius: 58, color: Color(theme.sun).opacity(0.35))
             c.drawSun(x: 196, y: b - 72, radius: 40, color: Color(theme.sun))
             c.fill(hill(far), with: .color(Color(theme.farHill).opacity(0.6)))
@@ -95,6 +101,7 @@ struct WelcomeScene: View {
             var c = context
             c.scaleBy(x: size.width / 390, y: size.width / 390)
             func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+            c.drawStars([(22, 40), (48, 104), (70, 18), (30, 150), (318, 30), (352, 84), (372, 28), (336, 128)], theme: theme)
             c.drawSun(x: 195, y: 138, radius: 112, color: Color(theme.sun))
             var far = Path()
             far.move(to: pt(0, 214))
@@ -125,7 +132,7 @@ struct WelcomeScene: View {
         }
         .aspectRatio(390 / 330, contentMode: .fit)
         .accessibilityElement()
-        .accessibilityLabel("A runner on a trail in front of the sun")
+        .accessibilityLabel(theme.isDark ? "A runner on a trail in front of the moon" : "A runner on a trail in front of the sun")
         .accessibilityAddTraits(.isImage)
     }
 }

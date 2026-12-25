@@ -24,7 +24,15 @@ public struct SunClock: Equatable, Sendable {
         halfDay = acos(min(1, max(-1, cosHalf))) / rad * 4
     }
 
-    /// Setup screens stay in daytime colors, and Welcome is always a sunrise.
+    /// The sun from the phone's clock alone, for when there's no town. Uses the time zone and the time of year, never the location,
+    /// so sunrise and sunset can be off by up to an hour or so.
+    public init(at date: Date, timeZone: TimeZone) {
+        let hours = Double(timeZone.secondsFromGMT(for: date)) - timeZone.daylightSavingTimeOffset(for: date)
+        let south = ["Australia/", "Antarctica/", "Pacific/Auckland", "Africa/Johannesburg", "America/Sao_Paulo", "America/Argentina/", "America/Santiago", "America/Montevideo"]
+        self.init(at: date, latitude: south.contains { timeZone.identifier.hasPrefix($0) } ? -34 : 39, longitude: hours / 240)
+    }
+
+    /// Fixed looks, for "Always day" and "Always night".
     public static let midday = SunClock(minutes: 0, halfDay: 322)
     public static let sunrise = SunClock(minutes: -312, halfDay: 322)
     public static let midnight = SunClock(minutes: 720, halfDay: 322)

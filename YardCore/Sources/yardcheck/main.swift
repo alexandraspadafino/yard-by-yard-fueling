@@ -406,5 +406,12 @@ check("a forgotten time can be filled in", hilly.fixTimes(ofLoop: 2, cameIn: t0 
 var fullPhone = hilly.log; fullPhone.merge(RaceLog()); var newPhone = RaceLog(); newPhone.merge(hilly.log)
 check("break times survive syncing and saving", try fullPhone == hilly.log && newPhone == hilly.log && (JSONDecoder().decode(RaceBook.self, from: JSONEncoder().encode(hilly))) == hilly)
 
+// Opening colors follow the phone's clock
+func look(_ text: String, _ zone: String) -> Theme { Theme(SunClock(at: ISO8601DateFormatter().date(from: text)!, timeZone: TimeZone(identifier: zone)!)) }
+check("the app is purple at midnight and golden at noon", look("2026-12-25T05:14:00Z", "America/New_York") == Theme(.midnight) && look("2026-12-25T17:00:00Z", "America/New_York") == Theme(.midday))
+check("7 PM is night in December but still light in June", look("2026-12-26T00:00:00Z", "America/New_York").isDark && !look("2026-06-25T23:00:00Z", "America/New_York").isDark)
+check("the same moment looks different across time zones", look("2026-12-25T17:00:00Z", "Asia/Tokyo").isDark && !look("2026-12-25T17:00:00Z", "America/Los_Angeles").isDark)
+check("summer evenings are light in Sydney in December", !look("2026-12-25T08:00:00Z", "Australia/Sydney").isDark)
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

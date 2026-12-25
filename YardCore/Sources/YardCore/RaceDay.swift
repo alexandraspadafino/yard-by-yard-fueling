@@ -3,13 +3,10 @@ import Foundation
 extension Race {
     public var timeZone: TimeZone { town?.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current }
 
-    /// The sun at the race's town. Without a found town, sunrise is about 6:45 AM and sunset 5:30 PM on the race's clock.
+    /// The sun at the race's town. Without a found town, it's worked out from the race's clock.
     public func sunClock(at date: Date) -> SunClock {
         if let latitude = town?.latitude, let longitude = town?.longitude { return SunClock(at: date, latitude: latitude, longitude: longitude) }
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = timeZone
-        let minute = Double(c.component(.hour, from: date) * 60 + c.component(.minute, from: date))
-        return SunClock(minutes: (minute - 727).remainder(dividingBy: 1440), halfDay: 322)
+        return SunClock(at: date, timeZone: timeZone)
     }
 }
 

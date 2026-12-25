@@ -225,7 +225,7 @@ private struct Questions: View {
 
     private var name: some View {
         Field(label: "Race name") {
-            TextField("Race name", text: $draft.name).textInputAutocapitalization(.words).submitLabel(.done)
+            TextField("Race name", text: $draft.name, prompt: Text("Race name").foregroundStyle(Color(theme.cardMutedInk))).textInputAutocapitalization(.words).submitLabel(.done)
         }
     }
 

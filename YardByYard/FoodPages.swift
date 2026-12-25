@@ -171,7 +171,7 @@ struct BarcodePage: View {
                     .font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
             }
             Field(label: canScan ? "Or type the number" : "Barcode number") {
-                TextField("Barcode number", text: $typed).keyboardType(.numberPad).accessibilityLabel("Barcode number")
+                TextField("Barcode number", text: $typed, prompt: Text("Barcode number").foregroundStyle(Color(theme.cardMutedInk))).keyboardType(.numberPad).accessibilityLabel("Barcode number")
             }
             if let problem {
                 Text(problem).font(.yard(13.5))
@@ -225,7 +225,7 @@ struct FoodForm: View {
 
     var body: some View {
         SetupPage(title: isNew ? (note == nil ? "Type it in" : "Check the label") : "Edit food", message: note, back: back) {
-            Field(label: "Name") { TextField("Name", text: $food.name).textInputAutocapitalization(.words).submitLabel(.done).accessibilityLabel("Name") }
+            Field(label: "Name") { TextField("Name", text: $food.name, prompt: Text("Name").foregroundStyle(Color(theme.cardMutedInk))).textInputAutocapitalization(.words).submitLabel(.done).accessibilityLabel("Name") }
             Field(label: "One serving is") {
                 TextField("One serving is", text: Binding { food.serving ?? "" } set: { food.serving = $0 },
                           prompt: Text("1 gel, 1 scoop, 1 can").foregroundStyle(Color(theme.cardMutedInk)))

@@ -10,13 +10,13 @@ struct YardByYardApp: App {
         WindowGroup {
             Group {
                 if model.draft != nil, model.isInSetup {
-                    SetupView().environment(\.theme, Theme(.midday))
+                    FollowsSky { SetupView() }
                 } else if model.draft == nil, let book = model.shownBook {
                     RaceView(book: book).id(book.id)
                 } else if model.draft == nil, !model.books.isEmpty {
-                    RacesPage().environment(\.theme, Theme(.midday))
+                    FollowsSky { RacesPage() }
                 } else {
-                    WelcomeView().environment(\.theme, Theme(.sunrise))
+                    FollowsSky { WelcomeView() }
                 }
             }
             .environment(model)
@@ -35,6 +35,19 @@ struct YardByYardApp: App {
             } message: {
                 Text("The file was kept on this phone, and the app started a new one.")
             }
+        }
+    }
+}
+
+/// Colors for the screens outside a race, changing with the time of day even while they're open.
+private struct FollowsSky<Content: View>: View {
+    @Environment(AppModel.self) private var model
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        TimelineView(.everyMinute) { time in
+            let theme = Theme(model.sky(at: time.date))
+            content.environment(\.theme, theme).preferredColorScheme(theme.isDark ? .dark : .light)
         }
     }
 }

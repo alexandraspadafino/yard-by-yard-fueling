@@ -11,26 +11,10 @@ struct RaceView: View {
     @State private var tab = Tab.race
     @State private var foodPage: FoodPage?
 
-    /// Lets tests look at the screen at night.
-    private static var testClock: SunClock? {
-        #if DEBUG
-        if CommandLine.arguments.contains("-atNight") { return .midnight }
-        #endif
-        return nil
-    }
-
-    private func clock(_ now: Date) -> SunClock {
-        switch model.colors {
-        case .sun: Self.testClock ?? book.race.sunClock(at: now)
-        case .day: .midday
-        case .night: .midnight
-        }
-    }
-
     var body: some View {
         // In step with the start, so a backyard loop changes over exactly on the hour.
         TimelineView(.periodic(from: book.race.start.addingTimeInterval((Date.now.timeIntervalSince(book.race.start) / 30).rounded(.down) * 30), by: 30)) { time in
-            let theme = Theme(clock(time.date)), stop = book.hasEnded ? nil : model.openStop(book)
+            let theme = Theme(model.sky(at: time.date, for: book.race)), stop = book.hasEnded ? nil : model.openStop(book)
             VStack(spacing: 0) {
                 if book.hasEnded {
                     SummaryPage(book: book)

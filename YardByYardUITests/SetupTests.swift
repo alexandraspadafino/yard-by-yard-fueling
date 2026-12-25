@@ -326,4 +326,28 @@ final class SetupTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '7:00'")).firstMatch.exists, "Shown in the race's own time")
         snap("9 Town saved")
     }
+
+    /// The first screen and setup follow the time of day.
+    func testOpeningColors() {
+        for (i, time) in ["-atSunrise", "-atDay", "-atDusk", "-atNight"].enumerated() {
+            app.launchArguments = ["-startFresh", time]
+            app.launch()
+            XCTAssertTrue(app.buttons["I'm racing"].waitForExistence(timeout: 10))
+            let picture = time == "-atNight" ? "A runner on a trail in front of the moon" : "A runner on a trail in front of the sun"
+            if time != "-atDusk" { XCTAssertTrue(app.images[picture].exists, time) }
+            snap("8\(i) Opening")
+        }
+        app.buttons["I'm racing"].tap()
+        XCTAssertTrue(app.staticTexts["What's the race?"].waitForExistence(timeout: 5))
+        snap("84 Setup at night")
+        // No test clock: the real one.
+        app.launchArguments = ["-startFresh"]
+        app.launch()
+        XCTAssertTrue(app.buttons["I'm racing"].waitForExistence(timeout: 10))
+        snap("85 Opening now")
+        app.launchArguments = ["-startFresh", "-startAtFoods", "-atNight"]
+        app.launch()
+        sleep(1)
+        snap("86 Foods at night")
+    }
 }
