@@ -54,6 +54,7 @@ struct StopPage: View {
     @State private var ideas: [Suggestion]?
     @State private var shown = 0
     @State private var picks = false
+    @State private var addsNote = false
     @State private var isReady = false
 
     private var section: String { book.race.tracking.section }
@@ -62,7 +63,7 @@ struct StopPage: View {
 
     var body: some View {
         let logged = book.log.entries(inLoop: loop)
-        RacePage(title: "\(section.capitalized) \(loop)", done: { model.closeStop(book) }) {
+        RacePage(title: "\(section.capitalized) \(loop)") {
             if loop == book.log.currentLoop, let rest = book.breakNow(at: now) { BreakLine(book: book, rest: rest) }
             GoalBars(book: book, loop: loop)
             if book.plan.goal(forLoop: loop) != nil, !book.hasLoggedFood(inLoop: loop) { suggestion }
@@ -77,8 +78,10 @@ struct StopPage: View {
                 Button("Athlete isn't in yet") { model.undoArrival(book, into: loop) }
                     .font(.yard(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color(theme.mutedInk))
             }
+            feelingSection
         } footer: {
             if !due.isEmpty { dueLine }
+            Button("Done") { model.closeStop(book) }.buttonStyle(MainButton())
         }
         // A second tap on "Athlete is in" would otherwise land on the Log button that appears in its place.
         .allowsHitTesting(isReady)
@@ -89,6 +92,7 @@ struct StopPage: View {
             if !Task.isCancelled { if found != ideas { shown = 0 }; ideas = found }
         }
         .sheet(isPresented: $picks) { PickSheet(book: book, loop: loop).environment(\.theme, theme) }
+        .sheet(isPresented: $addsNote) { NoteSheet(book: book, loop: loop).environment(\.theme, theme) }
     }
 
     @ViewBuilder private var suggestion: some View {
@@ -98,7 +102,15 @@ struct StopPage: View {
                     let idea = ideas[shown % ideas.count], covered = book.covered(inLoop: loop)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(idea.meetsGoals ? "To reach the goals" : "Next closest to the goals").font(.yard(13.5)).foregroundStyle(Color(theme.cardMutedInk))
-                        Text(book.names(idea.servings.mapValues(Double.init))).font(.yard(21, bold: true, as: .title2))
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(suggestedLines(idea), id: \.self) { line in
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text("•").font(.yard(20, bold: true))
+                                    Text(line).font(.yard(19, bold: true, as: .title2))
+                                }
+                            }
+                        }
+                        .padding(.vertical, 2)
                         Text("\(section.capitalized) total: \(LoopGoal(carbs: covered.carbs + idea.adds.carbs, sodium: covered.sodium + idea.adds.sodium).text)")
                             .font(.yard(13.5)).foregroundStyle(Color(theme.cardMutedInk))
                     }
@@ -111,6 +123,32 @@ struct StopPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
         }
+    }
+
+    /// How the athlete is feeling. Placed high on the screen, since it changes the suggestion below.
+    @ViewBuilder private var feelingSection: some View {
+        let notes = book.log.notes(inLoop: loop)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How are you feeling?").font(.yard(16, bold: true))
+            if !notes.isEmpty {
+                Card {
+                    ForEach(notes) { note in
+                        HStack {
+                            Text((note.feelings.map(\.rawValue) + (note.text.isEmpty ? [] : [note.text])).joined(separator: ". ")).font(.yard(14.5))
+                            Spacer()
+                            Button("Remove") { model.removeNote(note.id, in: book) }.font(.yard(14, bold: true)).frame(minHeight: 44).accessibilityLabel("Remove note")
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            Button("Add how you feel") { addsNote = true }.buttonStyle(OutlineButton())
+        }
+    }
+
+    /// One line per food, such as "2 × Gel" or "Banana".
+    private func suggestedLines(_ idea: Suggestion) -> [String] {
+        idea.servings.compactMap { id, n in book.foods[id].map { n > 1 ? "\(n) × \($0.name)" : $0.name } }.sorted()
     }
 
     private func loggedCard(_ logged: [Entry]) -> some View {
@@ -159,7 +197,6 @@ struct PickSheet: View {
     var isLate = false
     @State private var counts: [UUID: Double] = [:]
     @State private var typed = ""
-    @State private var addsNote = false
 
     /// The newest copy, because a note may have been added since this opened.
     private var current: RaceBook { model.books.first { $0.id == book.id } ?? book }
@@ -189,20 +226,6 @@ struct PickSheet: View {
                             .submitLabel(.done).accessibilityLabel("Not on the list? Type it")
                     }
                     if !name.isEmpty { Text("Logged as 1 serving. You can add its nutrition later in Foods.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk)) }
-                    let notes = current.log.notes(inLoop: loop)
-                    if !notes.isEmpty {
-                        Card {
-                            ForEach(notes) { note in
-                                HStack {
-                                    Text((note.feelings.map(\.rawValue) + (note.text.isEmpty ? [] : [note.text])).joined(separator: ". ")).font(.yard(14.5))
-                                    Spacer()
-                                    Button("Remove") { model.removeNote(note.id, in: book) }.font(.yard(14, bold: true)).frame(minHeight: 44).accessibilityLabel("Remove note")
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                    }
-                    Button("Add a note") { addsNote = true }.buttonStyle(OutlineButton())
                 }
                 .padding(18)
             }
@@ -218,7 +241,6 @@ struct PickSheet: View {
         }
         .foregroundStyle(Color(theme.ink))
         .background(Color(theme.background).ignoresSafeArea())
-        .sheet(isPresented: $addsNote) { NoteSheet(book: book, loop: loop).environment(\.theme, theme) }
     }
 
     private func row(_ food: Food) -> some View {

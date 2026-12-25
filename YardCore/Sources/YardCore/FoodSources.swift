@@ -122,16 +122,33 @@ public enum LabelReader {
                 let amount = nutrient == .carbs ? (grams ? n : n / 1000) : unit == "mcg" ? n / 1000 : grams ? n * 1000 : n
                 if nutrient.isPlausible(amount) { label[nutrient] = amount }
             }
-            if label[.calories] == nil, match(#"calories\s+from"#, row) == nil {
-                if let m = match(#"\bcalories\s*:?\s*([0-9oO]+)\b"#, row), let n = number(m[1]), Nutrient.calories.isPlausible(n) {
+            if label[.calories] == nil {
+                if let n = calories(row), Nutrient.calories.isPlausible(n) {
                     label[.calories] = n
-                } else if match(#"\bcalories\s*$"#, row) != nil, i + 1 < rows.count, let m = match(#"^\s*([0-9]+)\s*$"#, rows[i + 1]), let n = number(m[1]), Nutrient.calories.isPlausible(n) {
+                } else if match(#"\b(calories|calorie|kcal|energy)\s*$"#, row) != nil, i + 1 < rows.count,
+                          let m = match(#"^\s*(\#(numeral))\s*$"#, rows[i + 1]), let n = number(m[1]), Nutrient.calories.isPlausible(n) {
+                    // The number sits on the line under the word.
                     label[.calories] = n
                 }
             }
             if serving.isEmpty, let m = match(#"serving\s+size\s*:?\s*(.+)$"#, row) { serving = m[1].trimmingCharacters(in: .whitespaces) }
         }
         return ScannedFood(name: "", serving: serving, label: label)
+    }
+
+    /// A number as OCR might write it: letters that look like digits are read as digits.
+    private static let numeral = #"[0-9oOlI][0-9oOlI,.]*"#
+
+    /// Calories in any of the usual forms: "Calories 110", "110 Calories", "Energy 460kJ 110kcal".
+    /// A row about calories from fat is skipped, since that's part of the total, not the total.
+    static func calories(_ row: String) -> Double? {
+        guard match(#"from\s+fat"#, row) == nil else { return nil }
+        for pattern in [#"(\#(numeral))\s*kcal"#,
+                        #"\b(?:calories|calorie|cal)\b\s*:?\s*(\#(numeral))"#,
+                        #"(\#(numeral))\s*(?:calories|calorie|cal)\b"#] {
+            if let m = match(pattern, row), let n = number(m[1]) { return n }
+        }
+        return nil
     }
 
     private static func match(_ pattern: String, _ text: String) -> [String]? {
@@ -142,6 +159,8 @@ public enum LabelReader {
 
     private static func number(_ text: String) -> Double? {
         var t = text.replacingOccurrences(of: "o", with: "0", options: .caseInsensitive)
+            .replacingOccurrences(of: "l", with: "1", options: .caseInsensitive).replacingOccurrences(of: "I", with: "1")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,"))
         // 1,200 is a thousand and more. 24,5 is a decimal.
         if t.range(of: #"^\d{1,3}(,\d{3})+$"#, options: .regularExpression) != nil { t = t.replacingOccurrences(of: ",", with: "") }
         return Double(t.replacingOccurrences(of: ",", with: "."))

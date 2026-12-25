@@ -70,7 +70,7 @@ struct SummaryPage: View {
             Card {
                 HStack {
                     big(book.race.finishedMeters.map { distanceText($0, book.race.unit) } ?? "–", unitName(book.race.unit))
-                    big(Duration.seconds(book.duration(at: .now)).formatted(.time(pattern: .hourMinute)), "hours")
+                    big(Duration.seconds(book.duration(at: .now)).formatted(.time(pattern: .hourMinuteSecond)), "hours:min:sec")
                 }
                 .padding(.vertical, 10)
             }
@@ -194,10 +194,11 @@ struct FoodsTab: View {
         let foods = Binding { model.foods(of: book) } set: { model.setFoods($0, of: book) }
         switch page {
         case nil: TabPage(title: "Foods and drinks") { FoodList(foods: foods) { page = $0 } }
-        case .add: AddFoodPage(back: { page = nil }, open: { page = $0 })
-        case .barcode: BarcodePage(back: { page = .add }, open: { page = $0 })
-        case .check(let food, let isNew, let note):
-            FoodForm(food: food, isNew: isNew, note: note, back: { page = isNew ? .add : nil }) { saved in
+        case .add(let kind): AddFoodPage(kind: kind, back: { page = nil }, open: { page = $0 })
+        case .barcode(let kind): BarcodePage(kind: kind, back: { page = .add(kind) }, open: { page = $0 })
+        case .photo(let kind): AddFoodPage(kind: kind, back: { page = .add(kind) }, open: { page = $0 }, startsWithPhoto: true)
+        case .check(let food, let isNew, let note, let status):
+            FoodForm(food: food, isNew: isNew, note: note, status: status, back: { page = isNew ? .add() : nil }) { saved in
                 foods.wrappedValue = isNew ? foods.wrappedValue + [saved] : foods.wrappedValue.map { $0.id == saved.id ? saved : $0 }
                 page = nil
             } delete: {

@@ -64,8 +64,8 @@ final class AppModel {
         set { saved.colors = newValue }
     }
 
-    /// Where the sun is, for every screen: the Colors setting first, then the race's town, then the phone's own clock.
-    func sky(at now: Date, for race: Race? = nil) -> SunClock {
+    /// Where the sun is, for every screen: the Colors setting first, then the phone's own clock.
+    func sky(at now: Date) -> SunClock {
         switch colors {
         case .day: return .midday
         case .night: return .midnight
@@ -77,7 +77,7 @@ final class AppModel {
             if CommandLine.arguments.contains("-atSunrise") { return .sunrise }
             if CommandLine.arguments.contains("-atDusk") { return SunClock(minutes: 339, halfDay: 322) }
             #endif
-            return race?.sunClock(at: now) ?? SunClock(at: now, timeZone: .current)
+            return SunClock(at: now, timeZone: .current)
         }
     }
 
@@ -234,6 +234,17 @@ final class AppModel {
         let kept = Set(foods.map(\.id))
         for old in setup.foods where !kept.contains(old.id) { setup.removeFood(old.id) }
         setup.foods = foods
+        var next = saved
+        next.setups?[book.id] = setup
+        if let i = next.books.firstIndex(where: { $0.id == book.id }) { next.books[i].apply(setup) }
+        saved = next
+    }
+
+    /// Changes the goals from a loop on. Earlier loops keep their goals, and the log is never touched.
+    func changeGoal(_ goal: LoopGoal, fromLoop loop: Int, of book: RaceBook) {
+        guard var setup = saved.setups?[book.id] else { return }
+        setup.raceGoalChanges = (setup.raceGoalChanges ?? []).filter { $0.startingLoop < loop } + [LoopTarget(startingLoop: loop, goal: goal)]
+        if let later = setup.laterTarget, later.startingLoop >= loop { setup.laterTarget = nil }
         var next = saved
         next.setups?[book.id] = setup
         if let i = next.books.firstIndex(where: { $0.id == book.id }) { next.books[i].apply(setup) }

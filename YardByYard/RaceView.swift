@@ -14,7 +14,7 @@ struct RaceView: View {
     var body: some View {
         // In step with the start, so a backyard loop changes over exactly on the hour.
         TimelineView(.periodic(from: book.race.start.addingTimeInterval((Date.now.timeIntervalSince(book.race.start) / 30).rounded(.down) * 30), by: 30)) { time in
-            let theme = Theme(model.sky(at: time.date, for: book.race)), stop = book.hasEnded ? nil : model.openStop(book)
+            let theme = Theme(model.sky(at: time.date)), stop = book.hasEnded ? nil : model.openStop(book)
             VStack(spacing: 0) {
                 if book.hasEnded {
                     SummaryPage(book: book)
@@ -242,6 +242,7 @@ struct UnderWayPage: View {
     let book: RaceBook
     let now: Date
     @State private var fixesStart = false
+    @State private var changesGoals = false
 
     var body: some View {
         let loop = book.currentLoop(at: now), section = book.race.tracking.section
@@ -261,6 +262,9 @@ struct UnderWayPage: View {
                 Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
                 Spacer()
                 Button("Fix start time") { fixesStart = true }.font(.yard(14, bold: true)).frame(minHeight: 44)
+            }
+            if loop > 1 {
+                Button("Change the goals from \(section) \(loop + 1)") { changesGoals = true }.buttonStyle(OutlineButton())
             }
             Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(OutlineButton())
             if loop > 1, !book.race.advancesByClock {
@@ -282,6 +286,7 @@ struct UnderWayPage: View {
             }
         }
         .sheet(isPresented: $fixesStart) { FixStart(book: book).environment(\.theme, theme).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $changesGoals) { GoalEditor(book: book, fromLoop: loop + 1).environment(\.theme, theme).presentationDetents([.medium, .large]) }
     }
 
     private func macros(_ loop: Int) -> some View {

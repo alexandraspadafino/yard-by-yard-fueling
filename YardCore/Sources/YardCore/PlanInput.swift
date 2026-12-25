@@ -48,7 +48,8 @@ public enum LoopList {
 
 extension RaceDraft {
     public var section: String { tracking?.section ?? "loop" }
-    public var caffeineFoods: [Food] { foods.filter { ($0.label[.caffeine] ?? 0) > 0 } }
+    /// Only caffeine supplements are planned. A drink like cola still counts toward caffeine when it's logged, but it isn't scheduled.
+    public var caffeineFoods: [Food] { foods.filter { !$0.canSuggest && ($0.label[.caffeine] ?? 0) > 0 } }
 
     public func timeZone(phone: TimeZone = .current) -> TimeZone { foundTown?.timeZone.flatMap(TimeZone.init(identifier:)) ?? phone }
 
@@ -95,7 +96,7 @@ extension RaceDraft {
     }
 
     public func plan(phone: TimeZone = .current) -> FuelingPlan {
-        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [$0] } ?? []) } ?? [], scheduled: scheduled,
+        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [$0] } ?? []) + (raceGoalChanges ?? []) } ?? [], scheduled: scheduled,
                     caffeine: sortedCaffeine.compactMap { p in date(of: p, phone: phone).map { CaffeineTime(id: p.id, at: $0, foodID: p.foodID, servings: p.servings) } })
     }
 

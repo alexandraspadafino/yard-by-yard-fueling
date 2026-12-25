@@ -32,6 +32,8 @@ public struct RaceDraft: Codable, Equatable, Sendable {
     /// Goals for each loop from loop 2. Empty until the athlete sets them, because the app never recommends a number.
     public var carbGoal, sodiumGoal: Double?
     public var laterTarget: LoopTarget?
+    /// Goal changes made during the race. Each starts at the loop after the one the athlete was on, so logged loops keep their goals.
+    public var raceGoalChanges: [LoopTarget]?
 
     public var goal: LoopGoal? {
         guard let carbGoal, let sodiumGoal else { return nil }

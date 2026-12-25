@@ -2,6 +2,11 @@ import Foundation
 
 public enum Feeling: String, Codable, CaseIterable, Sendable {
     case nausea = "Nausea", lowEnergy = "Low energy", cramping = "Cramping", hot = "Hot", cold = "Cold", good = "Feeling good"
+    /// These two steer the next suggestions toward salty or sweet foods.
+    case salty = "Craving salty", sweet = "Craving sweet"
+
+    /// The feelings that change what's suggested.
+    public static let steering: Set<Feeling> = [.nausea, .salty, .sweet]
 }
 
 /// What someone noticed or was told. The app records it and never interprets it.
@@ -44,7 +49,7 @@ extension RaceBook {
     /// Pills, powders and water often list only what they're for, so they count only when nothing is filled in.
     public func incompleteFoods(inLoop loop: Int) -> [String] {
         Set(log.entries(inLoop: loop).map(\.foodID)).compactMap { foods[$0] }
-            .filter { $0.canSuggest ? $0.label[.carbs] == nil || $0.label[.sodium] == nil : $0.label == NutritionLabel() }.map(\.name).sorted()
+            .filter { $0.canSuggest ? $0.label[.carbs] == nil : $0.label == NutritionLabel() }.map(\.name).sorted()
     }
 
     public func nextCaffeine(after date: Date) -> CaffeineTime? { plan.caffeine.filter { $0.at > date }.min { $0.at < $1.at } }

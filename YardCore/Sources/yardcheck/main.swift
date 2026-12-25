@@ -105,7 +105,7 @@ func run(favorite: Food?) -> (repeats: Int, count: [String: Int], ok: Bool, shor
         if s.count < 3 { short += 1 }
         for x in s {
             let total = covered + x.adds
-            ok = ok && abs(total.carbs - 75) <= 10 && total.caffeine == 0 && (!x.meetsGoals || abs(total.sodium - 500) <= 75)
+            ok = ok && abs(total.carbs - 75) <= 10 && (!x.meetsGoals || abs(total.sodium - 500) <= 75)
         }
         for id in best.servings.keys { count[foods[id]!.name, default: 0] += 1 }
         recent = Array(([best.servings] + recent).prefix(3))
@@ -113,7 +113,7 @@ func run(favorite: Food?) -> (repeats: Int, count: [String: Int], ok: Bool, shor
     return (repeats, count, ok, short)
 }
 let plain = run(favorite: nil)
-check("suggestions stay near the goals, with no caffeine", plain.ok)
+check("suggestions stay near the goals, drinks with caffeine included", plain.ok)
 for f in [gel, treat, fruit, pretzel, banana] {
     let r = run(favorite: f), n = r.count[f.name] ?? 0
     print("       favorite \(f.name): \(n) of 24 loops, \(plain.count[f.name] ?? 0) without the star")
@@ -127,7 +127,9 @@ print("       30 foods took \(String(format: "%.2f", took)) seconds in a debug b
 
 // Nutrition that isn't on the label
 var scanned = Food(name: "Scanned gel", label: listed(carbs: 25, sodium: 100)); scanned.label[.caffeine] = nil
-check("a food with caffeine not listed is never suggested", Suggester.suggest(foods: [scanned], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty)
+var caffeinated = scanned; caffeinated.label[.caffeine] = 80
+var caffeineSupplement = caffeinated; caffeineSupplement.canSuggest = false
+check("a caffeine supplement is never suggested, but a caffeinated drink is", Suggester.suggest(foods: [caffeineSupplement], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty && !Suggester.suggest(foods: [caffeinated], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty)
 var withScan = RaceLog(); withScan.log(scanned.id, loop: 2, by: "Sam", device: "sam", at: t0)
 let scanTotal = withScan.total(inLoop: 2, foods: [scanned.id: scanned])
 check("its total says only caffeine is missing", scanTotal.missing == [.caffeine: [scanned.id]] && scanTotal.nutrients.carbs == 25)
@@ -236,6 +238,16 @@ check("amounts per 100 g are never shown as per serving", gu?.label == Nutrition
 // Nutrition label photos
 let rows = LabelReader.parse(rows: ["Serving size: 1 bar (22g)", "Calories", "90", "Calories from Fat 20", "Total Fat 2g 3%", "Sodium Omg 0%", "Total Carb. 17,5g 6%", "Includes 8g Added Sugars", "Potassium 1,200mg", "Caffeine <1mg"])
 check("tricky label text is read safely", rows.label == NutritionLabel([.calories: 90, .sodium: 0, .carbs: 17.5, .potassium: 1200]) && rows.serving == "1 bar (22g)")
+let calorieForms: [([String], Double?)] = [
+    (["Calories 110"], 110), (["110 Calories"], 110), (["Energy 460kJ 110kcal"], 110), (["Calories 110kcal"], 110),
+    (["Calories 11O"], 110), (["Calories 1l0"], 110), (["Calories"], nil), (["Calories from Fat 45"], nil),
+    (["Calories", "110"], 110), (["Calories 90 Total Fat 2g"], 90), (["Calories: 200."], 200),
+]
+for (row, expected) in calorieForms {
+    let read = LabelReader.parse(rows: row).label[.calories]
+    check("calories read from \(row.joined(separator: " / "))", read == expected)
+}
+check("a label with calories in the first column and the value far right is read", LabelReader.parse(rows: ["Calories                    150"]).label[.calories] == 150)
 
 func labelPhoto(tilt: Double) -> CGImage {
     let c = CGContext(data: nil, width: 900, height: 1100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
@@ -260,12 +272,22 @@ check("a slightly tilted label is read too", tilted.label == expected)
 if straight.label != expected || tilted.label != expected { print(straight, tilted) }
 
 draft.foods = [scanned]
-check("foods save with the other answers", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)).foods == [scanned] && scanned.neededForSuggestions == [.caffeine])
+check("foods save with the other answers", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)).foods == [scanned] && scanned.neededForSuggestions.isEmpty)
 
 check("goals start empty and must be set", draft.carbGoal == nil && draft.sodiumGoal == nil && !draft.isAnswered(6) && !draft.plan().isReady)
 draft.carbGoal = 75; draft.sodiumGoal = 500
 draft.laterTarget = LoopTarget(startingLoop: 12, goal: LoopGoal(carbs: 60, sodium: 500))
 check("setup goals become the race plan", draft.isAnswered(6) && draft.plan().isReady && draft.plan().goal(forLoop: 1) == nil && draft.plan().goal(forLoop: 11)?.carbs == 75 && draft.plan().goal(forLoop: 12)?.carbs == 60)
+check("a carb powder added under another category moves to carb powder, and a gel stays a gel", { var p = Food(name: "Powder", label: listed(carbs: 25), canSuggest: false); p.supplementKind = .other; var g = Food(name: "Gel", label: listed(carbs: 25), canSuggest: false); g.supplementKind = .gel; return p.kind == .carbPowder && g.kind == .gel }())
+check("supplements are grouped by kind, guessed from the label when not chosen", Food(name: "Cola", label: listed(caffeine: 80)).kind == .caffeine && Food(name: "Powder", label: listed(carbs: 25), canSuggest: false).kind == .carbPowder && Food(name: "Salt", label: listed(sodium: 300), canSuggest: false).kind == .electrolytes && { var gel = Food(name: "Gel", label: listed(carbs: 25), canSuggest: false); gel.supplementKind = .gel; return gel }().kind == .gel)
+let nauseaPick = Suggester.suggest(foods: all, goal: LoopGoal(carbs: 75, sodium: 500), covered: Nutrients(), prefers: [.nausea])
+check("when nauseous, suggestions are one or two small items", !nauseaPick.isEmpty && nauseaPick.allSatisfy { $0.servings.values.reduce(0, +) <= 2 })
+let saltGoal = LoopGoal(carbs: 75, sodium: 500)
+let plainTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients()).first, saltyTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients(), prefers: [.salty]).first
+func saltPerGram(_ x: Suggestion?) -> Double { guard let x, x.adds.carbs > 0 else { return 0 }; return x.adds.sodium / x.adds.carbs }
+check("craving salty moves the top suggestion to a saltier option", saltPerGram(saltyTop) > saltPerGram(plainTop))
+var raced = draft; raced.raceGoalChanges = [LoopTarget(startingLoop: 13, goal: LoopGoal(carbs: 50, sodium: 400))]
+check("a goal changed in the race starts at its loop and leaves earlier loops alone", raced.plan().goal(forLoop: 12)?.carbs == 60 && raced.plan().goal(forLoop: 13)?.carbs == 50 && raced.plan().goal(forLoop: 40)?.carbs == 50)
 draft.carbGoal = 0
 check("impossible goals are refused", !draft.isAnswered(6))
 

@@ -114,6 +114,8 @@ public struct RaceBook: Codable, Equatable, Identifiable, Sendable {
                 if foods[entry.foodID]?.canSuggest == true { eaten[entry.foodID, default: 0] += Int(entry.amount.rounded(.up)) }
             }
         }
-        return Suggester.suggest(foods: Array(foods.values), goal: goal, covered: covered(inLoop: loop), recent: recent)
+        // How the athlete feels, from this stop's notes, or else the last break's.
+        let prefers = [loop, loop - 1].map { Set(log.notes(inLoop: $0).flatMap(\.feelings)).intersection(Feeling.steering) }.first { !$0.isEmpty } ?? []
+        return Suggester.suggest(foods: Array(foods.values), goal: goal, covered: covered(inLoop: loop), recent: recent, prefers: prefers)
     }
 }

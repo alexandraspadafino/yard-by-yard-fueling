@@ -121,6 +121,8 @@ struct NumberField: View {
     @Environment(\.theme) private var theme
     let label: String
     var prompt = ""
+    /// A box on the right of a row, with no label above it.
+    var inline = false
     @Binding var value: Double?
     @State private var text = ""
 
@@ -131,17 +133,28 @@ struct NumberField: View {
     }
 
     var body: some View {
-        Field(label: label) {
-            TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(Color(theme.cardMutedInk)))
-                .keyboardType(.decimalPad)
-                .accessibilityLabel(label)
-                .onAppear { text = Self.show(value) }
-                .onChange(of: text) {
-                    let allowed = text.filter { $0.isNumber || String($0) == Self.separator }
-                    if allowed != text { text = allowed } else if Self.show(value) != text { value = Self.parse(text) }
-                }
-                .onChange(of: value) { if Self.parse(text) != value { text = Self.show(value) } }
+        if inline {
+            entry
+                .font(.yard(17, bold: true))
+                .multilineTextAlignment(.trailing)
+                .foregroundStyle(Color(theme.cardInk))
+                .tint(Color(theme.accent))
+                .frame(width: 112)
+        } else {
+            Field(label: label) { entry }
         }
+    }
+
+    private var entry: some View {
+        TextField(label, text: $text, prompt: Text(prompt).foregroundStyle(Color(theme.cardMutedInk)))
+            .keyboardType(.decimalPad)
+            .accessibilityLabel(label)
+            .onAppear { text = Self.show(value) }
+            .onChange(of: text) {
+                let allowed = text.filter { $0.isNumber || String($0) == Self.separator }
+                if allowed != text { text = allowed } else if Self.show(value) != text { value = Self.parse(text) }
+            }
+            .onChange(of: value) { if Self.parse(text) != value { text = Self.show(value) } }
     }
 }
 

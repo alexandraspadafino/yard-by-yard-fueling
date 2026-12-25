@@ -26,12 +26,17 @@ public enum Suggester {
     /// - Parameters:
     ///   - covered: already logged this loop, plus scheduled items still to come.
     ///   - recent: foods eaten in the last three loops, newest first.
-    /// Foods with caffeine are left out. They come up only at the athlete's caffeine times.
-    /// So are foods whose label doesn't list carbs, sodium or caffeine, because the app can't tell if they fit.
-    public static func suggest(foods: [Food], goal: LoopGoal, covered: Nutrients, recent: [[UUID: Int]] = [], limit: Int = 9) -> [Suggestion] {
+    /// Caffeine supplements are left out. They come up only at the athlete's caffeine times. Drinks with caffeine, such as cola, are carb sources and can be suggested.
+    /// So are foods whose label doesn't list carbs, because the app can't tell if they fit.
+    /// - Parameter prefers: how the athlete feels. Salty favors more sodium for the carbs, sweet favors less, and nausea favors one or two small items.
+    ///   Each food's saltiness comes from its label, so it's an estimate.
+    public static func suggest(foods: [Food], goal: LoopGoal, covered: Nutrients, recent: [[UUID: Int]] = [], prefers: Set<Feeling> = [], limit: Int = 9) -> [Suggestion] {
         let carbsNeeded = goal.carbs - covered.carbs, sodiumNeeded = goal.sodium - covered.sodium
         guard carbsNeeded >= 8, limit > 0 else { return [] }
-        let pool = foods.filter { $0.canSuggest && ($0.label[.carbs] ?? 0) > 0 && $0.label[.sodium] != nil && $0.label[.caffeine] == 0 }
+        let maxItems = prefers.contains(.nausea) ? 2 : Self.maxItems
+        let nauseous = prefers.contains(.nausea)
+        let eatenLast = recent.first.map { Set($0.keys) } ?? []
+        let pool = foods.filter { $0.canSuggest && ($0.label[.carbs] ?? 0) > 0 }
             .sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
         let favorites = Set(pool.filter(\.isFavorite).map(\.id))
         let tired = recent.count > 1 ? Set(recent[0].keys).intersection(recent[1].keys) : []
@@ -50,6 +55,11 @@ public enum Suggester {
                 if meets, !used.intersection(favorites).subtracting(tired).isEmpty { score -= 9 }
                 if !used.intersection(tired).isEmpty { score += 9 }
                 if recent.count > 1, servings == recent[1] { score += 10 }
+                // Salt per gram of carbs, so a salty pretzel beats a mild gel even though both fit the carbs.
+                let saltiness = min(sum.sodium / max(sum.carbs, 1), 20)
+                if prefers.contains(.salty) { score -= saltiness * 3 }
+                if prefers.contains(.sweet) { score += saltiness * 3 }
+                if nauseous { score += Double(count) * 3; if !used.intersection(eatenLast).isEmpty { score += 9 } }
                 if recent.count > 2, servings == recent[2] { score += 5 }
                 options.append(Option(servings: servings, adds: sum, score: score, meets: meets))
                 return

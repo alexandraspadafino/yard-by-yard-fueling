@@ -104,10 +104,11 @@ private struct Questions: View {
                            back: { if model.changingBook != nil { model.cancelChange() } else { back() } }, open: { planPage = $0 },
                            editRace: { reopen(1...4) }, editFoods: { reopen(5...5) }, done: { model.finishSetup() })
             } else { question }
-        case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
-        case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
-        case .check(let food, let isNew, let note):
-            FoodForm(food: food, isNew: isNew, note: note, back: { foodPage = isNew ? .add : nil }) { saved in
+        case .add(let kind): AddFoodPage(kind: kind, back: { foodPage = nil }, open: { foodPage = $0 })
+        case .barcode(let kind): BarcodePage(kind: kind, back: { foodPage = .add(kind) }, open: { foodPage = $0 })
+        case .photo(let kind): AddFoodPage(kind: kind, back: { foodPage = .add(kind) }, open: { foodPage = $0 }, startsWithPhoto: true)
+        case .check(let food, let isNew, let note, let status):
+            FoodForm(food: food, isNew: isNew, note: note, status: status, back: { foodPage = isNew ? .add() : nil }) { saved in
                 if let i = draft.foods.firstIndex(where: { $0.id == saved.id }) { draft.foods[i] = saved } else { draft.foods.append(saved) }
                 foodPage = nil
             } delete: {
@@ -120,8 +121,6 @@ private struct Questions: View {
     @ViewBuilder private func planPageView(_ page: PlanPage) -> some View {
         let close = { planPage = nil }
         switch page {
-        case .laterGoals:
-            LaterGoalsPage(draft: draft, back: close) { draft.laterTarget = $0; planPage = nil }
         case .caffeine(let old):
             CaffeinePage(draft: draft, pick: old, back: close) { new in
                 draft.caffeine = draft.caffeine.filter { $0.id != new.id } + [new]
@@ -130,14 +129,14 @@ private struct Questions: View {
                 draft.caffeine.removeAll { $0.id == old?.id }
                 planPage = nil
             }
-        case .schedule(let old):
-            SchedulePage(draft: draft, item: old, back: close) { new in
+        case .schedule(let old, let kind):
+            SchedulePage(draft: draft, item: old, kind: kind, back: close) { new in
                 if let i = draft.scheduled.firstIndex(where: { $0.id == new.id }) { draft.scheduled[i] = new } else { draft.scheduled.append(new) }
                 planPage = nil
             } delete: {
                 draft.scheduled.removeAll { $0.id == old?.id }
                 planPage = nil
-            } addFood: { planPage = nil; foodPage = .add }
+            } addFood: { planPage = nil; foodPage = .add(kind) }
         }
     }
 
@@ -149,9 +148,9 @@ private struct Questions: View {
                 case 2: whenAndWhere
                 case 3: kind
                 case 4: tracking
-                case 5: FoodList(foods: $draft.foods) { foodPage = $0 }
-                case 6: GoalsQuestion(draft: $draft) { isTyping = false; planPage = .laterGoals }
-                case 7: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add })
+                case 5: FoodList(foods: $draft.foods, compact: true) { foodPage = $0 }
+                case 6: GoalsQuestion(draft: $draft)
+                case 7: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add(.caffeine) })
                 default: ScheduleQuestion(draft: draft) { planPage = $0 }
                 }
             }
@@ -242,8 +241,16 @@ private struct Questions: View {
     @ViewBuilder private var whenAndWhere: some View {
         // Follows the page's day or night colors, so the date text is readable on its card at any time of day.
         Group {
-            Field(label: "Date") { HStack { Spacer(); DatePicker("Date", selection: start, displayedComponents: .date).labelsHidden(); Spacer() } }
-            Field(label: "Start time") { HStack { Spacer(); DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute).labelsHidden(); Spacer() } }
+            Field(label: "Date") {
+                DatePicker("Date", selection: start, displayedComponents: .date)
+                    .datePickerStyle(.compact).labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            Field(label: "Start time") {
+                DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute)
+                    .datePickerStyle(.compact).labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
         }
         .environment(\.timeZone, .gmt)
         .environment(\.calendar, Self.clock)

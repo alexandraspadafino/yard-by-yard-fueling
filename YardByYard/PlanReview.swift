@@ -76,7 +76,7 @@ private struct AmountStepper: View {
 
 /// The whole plan on one page. Every part can be changed here before "Looks right".
 struct PlanReview: View {
-    enum Part { case goals, schedule, caffeine }
+    enum Part { case goals, schedule }
     @Environment(\.theme) private var theme
     @Binding var draft: RaceDraft
     @Binding var editing: Part?
@@ -95,7 +95,6 @@ struct PlanReview: View {
         SetupPage(title: "Your fueling plan", message: "Nothing on \(draft.section) 1. The plan repeats until the race ends.", back: isChange ? nil : back) {
             goals
             schedule
-            caffeine
             Card {
                 link("Foods", draft.foods.count == 1 ? "1 food" : "\(draft.foods.count) foods", "Edit Foods", editFoods)
                 if canEditRace {
@@ -127,55 +126,77 @@ struct PlanReview: View {
         } editor: {
             StepField(label: "Carbs, g", step: 5, value: $draft.carbGoal)
             StepField(label: "Sodium, mg", step: 50, value: $draft.sodiumGoal)
-            Button(draft.laterTarget.map { "From \(draft.section) \($0.startingLoop): \($0.goal.text)" } ?? "Change it from a later \(draft.section)") { open(.laterGoals) }
-                .buttonStyle(OutlineButton())
         }
     }
 
+    /// Schedule items grouped by kind. Caffeine, carb powder and electrolytes always show; gels and other only when used.
     private var schedule: some View {
         ReviewCard(title: "On a schedule", isEditing: editing == .schedule, toggle: { toggle(.schedule) }) {
-            if draft.scheduled.isEmpty { ReviewRow(title: "Nothing scheduled") }
-            ForEach(draft.scheduled) { item in
-                if item.id != draft.scheduled.first?.id { RowLine() }
-                if let food = food(item.foodID) {
-                    ReviewRow(title: food.name, detail: item.text(food: food, section: draft.section), problem: problem(item, food))
+            ForEach(shownKinds, id: \.self) { kind in
+                heading(kind.title)
+                if kind == .caffeine { caffeineRows }
+                let rows = items(kind)
+                if rows.isEmpty && kind != .caffeine { ReviewRow(title: "None yet") }
+                ForEach(Array(rows.enumerated()), id: \.offset) { n, item in
+                    if n > 0 { RowLine() }
+                    if let food = food(item.foodID) {
+                        ReviewRow(title: food.name, detail: item.text(food: food, section: draft.section), problem: problem(item, food))
+                    }
                 }
             }
         } editor: {
-            ForEach($draft.scheduled) { $item in
-                if let food = food(item.foodID) {
-                    PlanRow(title: food.name, detail: item.text(food: food, section: draft.section), problem: problem(item, food)) { open(.schedule(item)) }
-                    AmountStepper(name: food.name, value: amountText(item.amount)) { item.amount = item.amount.nudged($0) }
-                    RowLine()
+            ForEach(shownKinds, id: \.self) { kind in
+                heading(kind.title)
+                if kind == .caffeine { caffeineEditor }
+                ForEach(draft.scheduled.indices.filter { groupOf(draft.scheduled[$0]) == kind }, id: \.self) { i in
+                    if let food = food(draft.scheduled[i].foodID) {
+                        PlanRow(title: food.name, detail: draft.scheduled[i].text(food: food, section: draft.section), problem: problem(draft.scheduled[i], food)) { open(.schedule(draft.scheduled[i])) }
+                        AmountStepper(name: food.name, value: amountText(draft.scheduled[i].amount)) { draft.scheduled[i].amount = draft.scheduled[i].amount.nudged($0) }
+                        RowLine()
+                    }
                 }
             }
             Button("Add an item") { open(.schedule(nil)) }.buttonStyle(OutlineButton())
         }
     }
 
-    private var caffeine: some View {
-        ReviewCard(title: "Caffeine", isEditing: editing == .caffeine, toggle: { toggle(.caffeine) }) {
-            if draft.caffeine.isEmpty { ReviewRow(title: "No caffeine planned") }
-            let picks = draft.sortedCaffeine
-            ForEach(picks) { pick in
-                if pick.id != picks.first?.id { RowLine() }
-                ReviewRow(title: draft.timeText(pick), detail: detail(pick), problem: problem(pick))
+    private static let alwaysShown: [SupplementKind] = [.caffeine, .carbPowder, .electrolytes]
+    private var shownKinds: [SupplementKind] {
+        SupplementKind.allCases.filter { Self.alwaysShown.contains($0) || !items($0).isEmpty }
+    }
+    private func items(_ kind: SupplementKind) -> [ScheduledItem] {
+        draft.scheduled.filter { groupOf($0) == kind }
+    }
+    private func groupOf(_ item: ScheduledItem) -> SupplementKind? { food(item.foodID)?.kind }
+
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.yard(14.5, bold: true)).foregroundStyle(Color(theme.cardMutedInk))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+    }
+
+    @ViewBuilder private var caffeineRows: some View {
+        if draft.caffeine.isEmpty { ReviewRow(title: "No caffeine planned") }
+        let picks = draft.sortedCaffeine
+        ForEach(picks) { pick in
+            if pick.id != picks.first?.id { RowLine() }
+            ReviewRow(title: draft.timeText(pick), detail: detail(pick), problem: problem(pick))
+        }
+    }
+
+    @ViewBuilder private var caffeineEditor: some View {
+        ForEach(draft.sortedCaffeine) { pick in
+            PlanRow(title: draft.timeText(pick), detail: detail(pick), problem: problem(pick)) { open(.caffeine(pick)) }
+            AmountStepper(name: draft.timeText(pick), value: servingsText(pick.servings)) { by in
+                guard let i = draft.caffeine.firstIndex(where: { $0.id == pick.id }),
+                      case .servings(let n) = Amount.servings(pick.servings).nudged(by) else { return }
+                draft.caffeine[i].servings = n
             }
-        } editor: {
-            ForEach(draft.sortedCaffeine) { pick in
-                PlanRow(title: draft.timeText(pick), detail: detail(pick), problem: problem(pick)) { open(.caffeine(pick)) }
-                AmountStepper(name: draft.timeText(pick), value: servingsText(pick.servings)) { by in
-                    guard let i = draft.caffeine.firstIndex(where: { $0.id == pick.id }),
-                          case .servings(let n) = Amount.servings(pick.servings).nudged(by) else { return }
-                    draft.caffeine[i].servings = n
-                }
-                RowLine()
-            }
-            if draft.caffeineFoods.isEmpty {
-                Text("None of your foods list caffeine. Add one under Foods first.").font(.yard(13.5))
-            } else {
-                Button("Add a time") { open(.caffeine(nil)) }.buttonStyle(OutlineButton())
-            }
+            RowLine()
+        }
+        if draft.caffeineFoods.isEmpty {
+            Text("No caffeine supplement yet. Add one under Foods first.").font(.yard(13.5))
+        } else {
+            Button("Add a time") { open(.caffeine(nil)) }.buttonStyle(OutlineButton())
         }
     }
 

@@ -59,6 +59,20 @@ public struct NutritionLabel: Codable, Equatable, Sendable {
     }
 }
 
+public enum SupplementKind: String, Codable, CaseIterable, Sendable {
+    case caffeine, carbPowder, electrolytes, gel, other
+
+    public var title: String {
+        switch self {
+        case .caffeine: "Caffeine"
+        case .carbPowder: "Carb powder"
+        case .electrolytes: "Electrolytes"
+        case .gel: "Gels"
+        case .other: "Other"
+        }
+    }
+}
+
 public struct Food: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public var name: String
@@ -69,14 +83,29 @@ public struct Food: Codable, Equatable, Identifiable, Sendable {
     public var isFavorite: Bool
     /// False for powders, pills and water, which come from the schedule and are never suggested as food.
     public var canSuggest: Bool
+    /// True for drinks, which also have fluids and caffeine. Optional so foods saved before this existed still load.
+    public var isDrink: Bool?
+    /// What kind of supplement this is, chosen by the athlete. nil for foods, and for supplements saved before this existed.
+    public var supplementKind: SupplementKind?
 
-    public init(id: UUID = UUID(), name: String, serving: String? = nil, label: NutritionLabel = NutritionLabel(), isFavorite: Bool = false, canSuggest: Bool = true) {
+    /// The group a supplement is shown under. It's decided by the label, so something scanned into the wrong
+    /// category moves to the right one. Only a gel stays a gel, because a gel's label looks like a carb powder's.
+    /// With no clue on the label, the category it was added in is kept.
+    public var kind: SupplementKind {
+        if (label[.caffeine] ?? 0) > 0 { return .caffeine }
+        if supplementKind == .gel { return .gel }
+        if (label[.carbs] ?? 0) >= 5 { return .carbPowder }
+        if (label[.sodium] ?? 0) > 0 { return .electrolytes }
+        return supplementKind ?? .other
+    }
+
+    public init(id: UUID = UUID(), name: String, serving: String? = nil, label: NutritionLabel = NutritionLabel(), isFavorite: Bool = false, canSuggest: Bool = true, isDrink: Bool? = nil) {
         self.id = id; self.name = name; self.serving = serving; self.label = label
-        self.isFavorite = isFavorite; self.canSuggest = canSuggest
+        self.isFavorite = isFavorite; self.canSuggest = canSuggest; self.isDrink = isDrink
     }
 
     /// What must be filled in before the app can suggest this food. Empty when it's ready, or when it goes on a schedule.
     public var neededForSuggestions: [Nutrient] {
-        canSuggest ? [.carbs, .sodium, .caffeine].filter { label[$0] == nil } : []
+        canSuggest ? [.carbs].filter { label[$0] == nil } : []
     }
 }
