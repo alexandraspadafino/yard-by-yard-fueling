@@ -53,7 +53,6 @@ struct SetupPage<Content: View, Footer: View>: View {
             HStack {
                 if let back { Button(action: back) { pill("‹ Back") }.buttonStyle(.plain).accessibilityLabel("Back") }
                 Spacer()
-                if let step { pill(step < Self.steps ? "\(Self.steps - step) more to go" : "Last question") }
             }
             if let step {
                 GeometryReader { bar in
