@@ -10,7 +10,7 @@ struct SetupPage<Content: View, Footer: View>: View {
     var back: (() -> Void)?
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
-    static var steps: Int { 9 }
+    static var steps: Int { 8 }
 
     var body: some View {
         GeometryReader { screen in
@@ -99,10 +99,10 @@ private struct Questions: View {
     var body: some View {
         switch foodPage {
         case nil:
-            if let planPage { planPageView(planPage) } else if draft.step >= 10 {
+            if let planPage { planPageView(planPage) } else if draft.step >= 9 {
                 PlanReview(draft: $draft, editing: $editing, isChange: model.changingBook != nil, canEditRace: model.changingBook?.race.actualStart == nil,
                            back: { if model.changingBook != nil { model.cancelChange() } else { back() } }, open: { planPage = $0 },
-                           editRace: { reopen(1...5) }, editFoods: { reopen(6...6) }, done: { model.finishSetup() })
+                           editRace: { reopen(1...4) }, editFoods: { reopen(5...5) }, done: { model.finishSetup() })
             } else { question }
         case .add: AddFoodPage(back: { foodPage = nil }, open: { foodPage = $0 })
         case .barcode: BarcodePage(back: { foodPage = .add }, open: { foodPage = $0 })
@@ -149,10 +149,9 @@ private struct Questions: View {
                 case 2: whenAndWhere
                 case 3: kind
                 case 4: tracking
-                case 5: reminder
-                case 6: FoodList(foods: $draft.foods) { foodPage = $0 }
-                case 7: GoalsQuestion(draft: $draft) { isTyping = false; planPage = .laterGoals }
-                case 8: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add })
+                case 5: FoodList(foods: $draft.foods) { foodPage = $0 }
+                case 6: GoalsQuestion(draft: $draft) { isTyping = false; planPage = .laterGoals }
+                case 7: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add })
                 default: ScheduleQuestion(draft: draft) { planPage = $0 }
                 }
             }
@@ -167,18 +166,17 @@ private struct Questions: View {
     }
 
     private var title: String {
-        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "Want a reminder?", "What are you fueling with?", "How much per \(section)?",
-         "When do you want caffeine?", "Anything on a schedule?"][min(max(draft.step, 1), 9) - 1]
+        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "What are you fueling with?", "How much per \(section)?",
+         "When do you want caffeine?", "Anything on a schedule?"][min(max(draft.step, 1), 8) - 1]
     }
     private var section: String { draft.section }
-    private var nextTitle: String { reopened?.upperBound == draft.step ? "Back to the plan" : draft.step == 8 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 9 ? "See my plan" : "Next" }
+    private var nextTitle: String { reopened?.upperBound == draft.step ? "Back to the plan" : draft.step == 7 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 8 ? "See my plan" : "Next" }
     private var message: String? {
         switch draft.step {
-        case 5: "The phone alerts you if nothing has been logged for this long, starting with \(section) 2."
-        case 6: "Add everything in your plan. Star your favorites."
-        case 7: "Your goals, starting with \(section) 2."
-        case 8: "Pick the times. The app brings it up on the \(section) when each time comes."
-        case 9: "Sodium pills, electrolytes, carb powder, water and caffeine."
+        case 5: "Add everything in your plan. Star your favorites."
+        case 6: "Your goals, starting with \(section) 2."
+        case 7: "Pick the times. The app brings it up on the \(section) when each time comes."
+        case 8: "Sodium pills, electrolytes, carb powder, water and caffeine."
         default: nil
         }
     }
@@ -196,14 +194,14 @@ private struct Questions: View {
     }
 
     private func back() {
-        if reopened?.lowerBound == draft.step { reopened = nil; return go(to: 10) }
+        if reopened?.lowerBound == draft.step { reopened = nil; return go(to: 9) }
         if draft.step > 1 { go(to: draft.step - 1) } else { isTyping = false; model.leaveSetup() }
     }
 
     private func next() {
         isTyping = false
         if draft.step == 2 { return findTown() }
-        if reopened?.upperBound == draft.step { reopened = nil; return go(to: 10) }
+        if reopened?.upperBound == draft.step { reopened = nil; return go(to: 9) }
         go(to: draft.step + 1)
     }
 
@@ -242,13 +240,13 @@ private struct Questions: View {
     }
 
     @ViewBuilder private var whenAndWhere: some View {
+        // Follows the page's day or night colors, so the date text is readable on its card at any time of day.
         Group {
-            Field(label: "Date") { DatePicker("Date", selection: start, displayedComponents: .date).labelsHidden() }
-            Field(label: "Start time") { DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute).labelsHidden() }
+            Field(label: "Date") { HStack { Spacer(); DatePicker("Date", selection: start, displayedComponents: .date).labelsHidden(); Spacer() } }
+            Field(label: "Start time") { HStack { Spacer(); DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute).labelsHidden(); Spacer() } }
         }
         .environment(\.timeZone, .gmt)
         .environment(\.calendar, Self.clock)
-        .environment(\.colorScheme, .light)
         Field(label: "Town (for sunrise and sunset)") {
             TextField("Town", text: $draft.town, prompt: Text("Town and state").foregroundStyle(Color(theme.cardMutedInk)))
                 .textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done).accessibilityLabel("Town")
@@ -290,24 +288,19 @@ private struct Questions: View {
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
+    /// Choosing how to track also sets the reminder: nothing logged for an hour. The Crew tab can change it during the race.
+    private func chooseTracking(_ new: Tracking) {
+        draft.tracking = new
+        draft.reminderAfter = 3600
+    }
+
     private var tracking: some View {
         LazyVGrid(columns: columns, spacing: 10) {
-            Tile(title: "By loop", icon: "arrow.clockwise", isOn: draft.tracking == .loop) { draft.tracking = .loop }
-            Tile(title: "By aid station", icon: "mappin.and.ellipse", isOn: draft.tracking == .aidStation) { draft.tracking = .aidStation }
-            Tile(title: "By time", detail: "Every hour", icon: "timer", isOn: draft.tracking == .time(hours: 1)) { draft.tracking = .time(hours: 1) }
-            Tile(title: "No split", detail: "One total", icon: "minus", isOn: draft.tracking == .noSplit) { draft.tracking = .noSplit }
+            Tile(title: "By loop", icon: "arrow.clockwise", isOn: draft.tracking == .loop) { chooseTracking(.loop) }
+            Tile(title: "By aid station", icon: "mappin.and.ellipse", isOn: draft.tracking == .aidStation) { chooseTracking(.aidStation) }
+            Tile(title: "By time", detail: "Every hour", icon: "timer", isOn: draft.tracking == .time(hours: 1)) { chooseTracking(.time(hours: 1)) }
+            Tile(title: "No split", detail: "One total", icon: "minus", isOn: draft.tracking == .noSplit) { chooseTracking(.noSplit) }
         }
     }
 
-    @ViewBuilder private var reminder: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach([("No reminder", nil), ("45 minutes", 2700), ("1 hour", 3600), ("2 hours", 7200)] as [(String, TimeInterval?)], id: \.0) { title, time in
-                Tile(title: title, icon: time == nil ? "bell.slash" : "bell", isOn: draft.reminderAfter == time) {
-                    draft.reminderAfter = time
-                    if time != nil { Task { await model.reminders.ask() } }
-                }
-            }
-        }
-        if draft.reminderAfter != nil { BlockedNote() }
-    }
 }

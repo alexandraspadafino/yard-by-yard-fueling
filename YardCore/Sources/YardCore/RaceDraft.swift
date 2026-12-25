@@ -78,16 +78,16 @@ public struct RaceDraft: Codable, Equatable, Sendable {
             // A distance race may have no loops at all, such as a point-to-point course.
             return kind == .distance ? valid(raceDistance) && (loopDistance == nil || valid(loopDistance)) : valid(loopDistance)
         case 4: return tracking != nil
-        case 6: return !foods.isEmpty
-        case 7: return goal != nil
-        case 8: return caffeine.allSatisfy { !isTooEarly($0) }
-        case 9: return isAnswered(8) && scheduled.allSatisfy { item in foods.first { $0.id == item.foodID }.flatMap(item.amount.servings) != nil }
+        case 5: return !foods.isEmpty
+        case 6: return goal != nil
+        case 7: return caffeine.allSatisfy { !isTooEarly($0) }
+        case 8: return isAnswered(7) && scheduled.allSatisfy { item in foods.first { $0.id == item.foodID }.flatMap(item.amount.servings) != nil }
         default: return true
         }
     }
 
     public func race(phoneTimeZone: TimeZone = .current) -> Race? {
-        guard (1...5).allSatisfy(isAnswered), let kind, let tracking else { return nil }
+        guard (1...4).allSatisfy(isAnswered), let kind, let tracking else { return nil }
         guard let date = startDate(phone: phoneTimeZone) else { return nil }
         let typedTown = town.trimmingCharacters(in: .whitespacesAndNewlines)
         let format: RaceFormat = switch kind {

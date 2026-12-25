@@ -89,7 +89,7 @@ struct PlanReview: View {
     let editFoods: () -> Void
     let done: () -> Void
 
-    private var isReady: Bool { [6, 7, 9].allSatisfy(draft.isAnswered) }
+    private var isReady: Bool { [5, 6, 8].allSatisfy(draft.isAnswered) }
 
     var body: some View {
         SetupPage(title: "Your fueling plan", message: "Nothing on \(draft.section) 1. The plan repeats until the race ends.", back: isChange ? nil : back) {

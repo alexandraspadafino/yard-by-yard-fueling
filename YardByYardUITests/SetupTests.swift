@@ -142,7 +142,7 @@ final class SetupTests: XCTestCase {
         app.swipeUp()
         app.buttons["Edit race details"].tap()
         XCTAssertTrue(app.staticTexts["What's the race?"].waitForExistence(timeout: 5))
-        for _ in 1...4 { app.buttons["Next"].tap() }
+        for _ in 1...3 { app.buttons["Next"].tap() }
         app.buttons["Back to the plan"].tap()
         app.buttons["Looks right"].tap()
 
@@ -265,12 +265,6 @@ final class SetupTests: XCTestCase {
         app.buttons["By loop"].tap()
         snap("5 Track")
         app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Want a reminder?"].waitForExistence(timeout: 5))
-        app.buttons["1 hour"].tap()
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-        if allow.waitForExistence(timeout: 3) { allow.tap() }
-        snap("6 Reminder")
-        app.buttons["Next"].tap()
         XCTAssertTrue(app.staticTexts["What are you fueling with?"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Next"].isEnabled, "The plan needs at least one food")
     }
@@ -311,8 +305,6 @@ final class SetupTests: XCTestCase {
         app.buttons["Backyard"].tap()
         app.buttons["Next"].tap()
         app.buttons["By loop"].tap()
-        app.buttons["Next"].tap()
-        XCTAssertTrue(app.staticTexts["Want a reminder?"].waitForExistence(timeout: 5))
         app.buttons["Next"].tap()
         addBanana()
         app.buttons["Next"].tap()

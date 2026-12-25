@@ -96,7 +96,7 @@ final class AppModel {
             draft?.name = "Pine Hollow Backyard"
             draft?.choose(.backyard)
             draft?.tracking = .loop
-            draft?.step = 6
+            draft?.step = 5
             return
         }
         if CommandLine.arguments.contains("-startAtGoals") || CommandLine.arguments.contains("-startAtCaffeine") || CommandLine.arguments.contains("-startAtRace") {
@@ -106,14 +106,14 @@ final class AppModel {
             draft?.tracking = .loop
             draft?.foods = [("BPN Go Gel", 24, 110, true), ("Rice Krispies Treat", 17, 105, false), ("Fruit snacks", 19, 35, false), ("Pretzel bag", 23, 320, false), ("Banana", 27, 1, false)]
                 .map { Food(name: $0.0, label: NutritionLabel([.carbs: $0.1, .sodium: $0.2, .caffeine: 0]), isFavorite: $0.3) }
-            draft?.step = 7
+            draft?.step = 6
             if !CommandLine.arguments.contains("-startAtGoals") {
                 draft?.foods += [Food(name: "Caffeine gel", serving: "1 gel", label: NutritionLabel([.carbs: 25, .sodium: 60, .caffeine: 35])),
                                  Food(name: "Sodium pill", serving: "1 pill", label: NutritionLabel([.sodium: 200]), canSuggest: false),
                                  Food(name: "Carb powder", serving: "1 scoop", label: NutritionLabel([.carbs: 25]), canSuggest: false)]
                 draft?.carbGoal = 75
                 draft?.sodiumGoal = 500
-                draft?.step = 8
+                draft?.step = 7
             }
             if CommandLine.arguments.contains("-startAtRace"), let foods = draft?.foods {
                 if CommandLine.arguments.contains("-trail") { draft?.choose(.distance); draft?.raceDistance = 50; draft?.loopDistance = 5 }
@@ -193,7 +193,7 @@ final class AppModel {
 
     func changePlan(of book: RaceBook) {
         guard draft == nil, var setup = saved.setups?[book.id] else { return }
-        setup.step = 10
+        setup.step = 9
         isInSetup = true
         var next = saved
         next.draft = setup
