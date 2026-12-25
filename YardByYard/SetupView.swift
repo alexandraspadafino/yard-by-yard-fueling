@@ -223,8 +223,22 @@ private struct Questions: View {
     // MARK: Questions
 
     private var name: some View {
-        Field(label: "Race name") {
-            TextField("Race name", text: $draft.name, prompt: Text("Race name").foregroundStyle(Color(theme.cardMutedInk))).textInputAutocapitalization(.words).submitLabel(.done)
+        let found = RaceCatalog.matches(draft.name)
+        return VStack(spacing: 14) {
+            Field(label: "Race name") {
+                TextField("Race name", text: $draft.name, prompt: Text("Race name").foregroundStyle(Color(theme.cardMutedInk))).textInputAutocapitalization(.words).submitLabel(.done)
+            }
+            if !found.isEmpty, !found.contains(where: { $0.name == draft.name }) {
+                Card {
+                    ForEach(found) { race in
+                        if race.id != found.first?.id { RowLine() }
+                        PlanRow(title: race.name, detail: "\(race.town.name), \(race.miles.formatted(.number.precision(.fractionLength(0...1)))) miles") {
+                            draft.pick(race)
+                        }
+                    }
+                }
+                Text("Tap your race to fill in the details, or keep typing if it isn't here.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
+            }
         }
     }
 

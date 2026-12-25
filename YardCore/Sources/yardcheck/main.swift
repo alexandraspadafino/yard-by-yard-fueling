@@ -413,5 +413,15 @@ check("7 PM is night in December but still light in June", look("2026-12-26T00:0
 check("the same moment looks different across time zones", look("2026-12-25T17:00:00Z", "Asia/Tokyo").isDark && !look("2026-12-25T17:00:00Z", "America/Los_Angeles").isDark)
 check("summer evenings are light in Sydney in December", !look("2026-12-25T08:00:00Z", "Australia/Sydney").isDark)
 
+// Race catalog
+check("typing part of a race name finds it, whatever the case", RaceCatalog.matches("leadville").map(\.name) == ["Leadville Trail 100 Run"])
+check("nothing is suggested until something is typed, and unknown races find nothing", RaceCatalog.matches("  ").isEmpty && RaceCatalog.matches("Pine Hollow").isEmpty)
+let chosenStart = DateComponents(year: 2026, month: 8, day: 22, hour: 4)
+var picked = RaceDraft(start: chosenStart)
+picked.choose(.backyard); picked.use(.kilometers)
+picked.pick(RaceCatalog.races[1])
+check("picking a race fills in its name, town and distance", picked.name == "Leadville Trail 100 Run" && picked.town == "Leadville, CO" && picked.kind == .distance && picked.raceDistance == 100 && picked.unit == .miles)
+check("picking a race keeps the date the athlete chose, and its place for the sun", picked.start == chosenStart && picked.foundTown?.timeZone == "America/Denver" && picked.loopDistance == nil)
+
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

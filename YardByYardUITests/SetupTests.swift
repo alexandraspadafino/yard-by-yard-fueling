@@ -350,4 +350,18 @@ final class SetupTests: XCTestCase {
         sleep(1)
         snap("86 Foods at night")
     }
+
+    /// Typing part of a known race offers it; tapping it fills in the name.
+    func testPickingARaceFromTheList() {
+        app.launchArguments = ["-startFresh"]
+        app.launch()
+        XCTAssertTrue(app.buttons["I'm racing"].waitForExistence(timeout: 10))
+        app.buttons["I'm racing"].tap()
+        type("leadville", into: "Race name")
+        XCTAssertTrue(app.staticTexts["Leadville Trail 100 Run"].waitForExistence(timeout: 5))
+        snap("90 Race list")
+        app.staticTexts["Leadville Trail 100 Run"].tap()
+        XCTAssertEqual(app.textFields["Race name"].value as? String, "Leadville Trail 100 Run")
+        XCTAssertFalse(app.staticTexts["Tap your race to fill in the details, or keep typing if it isn't here."].exists)
+    }
 }
