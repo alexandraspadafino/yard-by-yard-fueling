@@ -3,20 +3,36 @@ import YardCore
 
 @main
 struct YardByYardApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+    @State private var isLaunching: Bool
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        // Nobody should wait during a race.
+        _isLaunching = State(initialValue: !model.isRacing)
+    }
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if model.draft != nil, model.isInSetup {
-                    FollowsSky { SetupView() }
-                } else if model.draft == nil, let book = model.shownBook {
-                    RaceView(book: book).id(book.id)
-                } else if model.draft == nil, !model.books.isEmpty {
-                    FollowsSky { RacesPage() }
-                } else {
-                    FollowsSky { WelcomeView() }
+            ZStack {
+                Group {
+                    if model.draft != nil, model.isInSetup {
+                        FollowsSky { SetupView() }
+                    } else if model.draft == nil, let book = model.shownBook {
+                        RaceView(book: book).id(book.id)
+                    } else if model.draft == nil, !model.books.isEmpty {
+                        FollowsSky { RacesPage() }
+                    } else {
+                        FollowsSky { WelcomeView() }
+                    }
+                }
+                .accessibilityHidden(isLaunching)
+                if isLaunching {
+                    LaunchAnimation { withAnimation(.easeOut(duration: 0.25)) { isLaunching = false } }
+                        .transition(.opacity)
+                        .zIndex(1)
                 }
             }
             .environment(model)

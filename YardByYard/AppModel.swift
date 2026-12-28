@@ -56,6 +56,8 @@ final class AppModel {
     private var summaryID: UUID?
     private var goingBook: RaceBook? { saved.books.last { !$0.hasEnded && saved.setups?[$0.id] != nil } }
     var hasRaceGoing: Bool { goingBook != nil }
+    /// True once the race has started, until it ends.
+    var isRacing: Bool { goingBook?.race.actualStart != nil }
     /// A finished race someone opened, or else the race that's set up or under way.
     var shownBook: RaceBook? { summaryID.flatMap { id in saved.books.first { $0.id == id && $0.hasEnded } } ?? goingBook }
 
