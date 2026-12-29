@@ -8,7 +8,7 @@ Status: draft, to be agreed with the product owner. `PLAN.md` holds the build or
 
 The app does two jobs:
 
-1. **During the race:** the crew logs what the athlete consumes, how they feel, and how they look at each stop. The app shows the next step of the plan and suggestions, and flags anything that needs medical attention. The athlete should need almost no thinking.
+1. **During the race:** the crew logs what the athlete consumes, how they feel, and how they look at each stop. The app shows the next step of the plan and suggestions. The athlete should need almost no thinking.
 2. **After the race:** the app turns the logs and the device data into a short, evidence-based debrief with a few concrete changes for the next race. The athlete reviews and decides what to adopt.
 
 Over several races, the app learns how this particular athlete responds, and the plan improves with it.
@@ -26,7 +26,8 @@ Over several races, the app learns how this particular athlete responds, and the
 ## 3. Phases
 
 - **Phase 1 (built, being tested on device):** one phone. Race setup, goals, foods and supplements by category, label capture, schedules, race timing, reminders, loop-by-loop logging, suggestions shaped by how the athlete feels, finish summary.
-- **Phase 1b (next):** the crew's per-loop tracking list (section 5), the athlete profile and race intake (section 4a), and the post-race debrief (section 6). Heart rate and other device data come in from Apple Health or Strava where available.
+- **Phase 1b, stage 1 (screens, built December 28, 2026, being tested):** sign-in, the athlete profile and race intake (section 4a), the per-loop checks at the stop (section 5a), and a new look for every screen.
+- **Phase 1b, stage 2 (next):** the post-race debrief (section 6), with heart rate and other device data from Apple Health. This covers Apple Watch, COROS and Garmin watches that share with Apple Health. Long training runs count toward learning too.
 - **Phase 2:** crew sharing across phones. Needs a storage decision and an Apple Developer membership ($99/year).
 - **Phase 3:** the app learns each athlete. Suggestions and plans improve race over race, using logs, feelings, and training data.
 
@@ -37,59 +38,57 @@ Each requirement needs a test that can say pass or fail. Short user stories are 
 ### Setup (before the race)
 - Race name, place, kind (loops or distance), tracking (by time or by loop), and start time.
 - Foods and supplements added and sorted into categories: food and drinks, electrolytes, caffeine, carb powder, and other supplements (gels and others).
-- Carbs and calories are required on every saved food. Enter 0 if there are none.
-- Goals per loop (carbs and sodium).
+- Carbs, sodium and calories are required on every saved food and drink. Enter 0 if there are none.
+- Food, drinks and every kind of supplement are added in one place, the foods page. The schedule only assigns times to what's already there.
+- Search suggests foods while typing, and nutrition follows the serving size the athlete picks.
+- A food can be scanned, searched by name, photographed or typed in. If a search or scan finds nothing, photographing the label comes next.
+- A food whose name matches one of the athlete's allergies shows a warning that says "Check the label". The app never says a food is safe.
+- Goals per loop (carbs and sodium, and fluids if wanted), also shown per hour.
 - Caffeine times and a schedule for electrolytes, caffeine, and carb powder.
 - The setup ends with a plan review that shows everything the crew will need.
 
 ### 4a. Athlete profile and race intake
 
 **One-time profile (set once, reused for every race):**
-- Name, date of birth or age, and body weight.
-- Dietary restrictions and food allergies.
+- Name, date of birth, and body weight (all required).
+- Food allergies (an answer is required, and "None" counts) and dietary restrictions.
 - Medical conditions and medications that affect fluid, salt, or caffeine.
 - Stomach and gut history (past nausea, vomiting, or race-day issues).
 - Caffeine tolerance (how much they normally take, and how they react).
 - Favourite foods and drinks, and whether they start the race craving salty or sweet.
-- Emergency contact.
-- Optional connections: Apple Health (heart rate, sleep, body weight) and Strava (past runs, heart rate, pace).
+- Optional connection, in stage 2: Apple Health (heart rate, sleep, body weight, runs).
 
 **Per race (set before each race):**
-- Race details: name, place, date, start time, distance or loop count, cut-off times.
-- Target finish time or target pace.
+- Race details: name, place, date, start time, distance or length, and one optional overall cut-off for distance races. A backyard race has no cut-off question: the athlete is out if a loop isn't finished within the hour.
+- Target finish time (optional, distance races).
 - Goals per loop (carbs, sodium, fluid).
 - Foods, supplements, caffeine, and the schedule (section 4).
-- Expected weather, if known.
-- Crew roles and who is at each stop.
-- What the crew brings to each stop, and drop bags.
-- Nearest hospital for each stop.
-- Pre-race readiness check: sleep, any stomach issues, and an injury or illness note.
 
 **Requirements:**
 - The profile is stored on the phone and reused. A race copies it and the athlete can edit it for that race only.
-- Missing items are listed before the race, so the crew sees what still needs doing.
-- Medical and emergency items are never sent off the phone.
+- Missing items are listed before the race, so the crew sees what still needs doing. Skipped allergies read "Not answered", never "None".
+- Medical items stay on the phone until crew sharing exists. Then the crew the athlete chose can see the profile, including medical details, and nobody else.
 
 ### Race day, at each stop
 - The crew can log food in one or two taps, from the plan or from a suggestion.
 - The crew can log fluids, bathroom, and the quick checks in section 5.
-- A "How are you feeling?" section sits under the food logging. It records nausea, low energy, cramping, hot, cold, feeling good, and craving salty or sweet.
+- "How's <name>?" comes first, because it changes the suggestion. One tap records nausea, low energy, cramping, hot, cold, feeling good, and craving salty or sweet.
 - Suggestions for the next loop reflect how the athlete feels.
 - Reminders fire when nothing has been logged for the chosen time.
 - Nothing logged is ever edited in place. A correction is a new entry, and totals come from the entries.
 
-### Safety (must-have)
-- If the crew marks confusion, vomiting, or inability to keep food or fluid down, the app shows a clear message to get medical help now. It doesn't guess or suggest more food as the fix.
+### Safety
 - The app states that it isn't medical advice.
 
 ### Data
-- Only the barcode and the town name leave the phone.
+- Only the barcode, the words typed into a brand search, and the town name leave the phone. Signing in uses Apple's own service.
+- The app never asks for sign-in during a race or needs a signal to open one.
 - Label photos are read on the phone and not kept.
 - Data survives the app being closed or swiped away.
 
 ## 5. Tracking: what to measure
 
-The goal is to learn how each athlete responds, so the app records a fixed set of measures at each loop. Three sources keep the athlete's load low: the crew, the device, and the athlete's check-in before the race.
+The goal is to learn how each athlete responds, so the app records a fixed set of measures at each loop. Two sources keep the athlete's load low: the crew and the device.
 
 ### 5a. Crew, at each loop (logged at the stop)
 
@@ -102,15 +101,8 @@ Each loop, the crew records:
 | Caffeine taken | Logged with the time | Total caffeine per day and sleep impact later |
 | Planned items skipped | Tick each one missed | Shows what the athlete won't take |
 | Urinated | Yes or no | Hydration |
-| Urine colour | 1 to 4 chart | Hydration |
-| Vomited | Yes or no | Safety, and a tolerance signal |
-| Responsiveness | Alert, slow to respond, or confused | The most important one. Drives the safety message. |
-| Mood and energy | Energy 1 to 5, and the feelings list | Pattern-finding later |
-| Nausea | None, mild, or severe | Drives suggestions |
-| Bloating, cramping, heartburn | Yes or no for each | GI tolerance |
-| Feeling hot or cold | The feelings list | Heat and fluid needs |
-| Pain or injury | Short note | Safety and later analysis |
-| Free-text note | Optional | Anything the crew sees |
+| How they feel | One-tap buttons: good, low energy, nausea, cramping, hot, cold, craving salty, craving sweet | Drives suggestions, and pattern-finding later |
+| Free-text note | Optional | Anything else the crew sees, such as urine colour, vomiting, energy, bloating, heartburn, pain or injury |
 
 **Requirements:**
 - Every entry has a time and the loop it belongs to.
@@ -122,17 +114,12 @@ Each loop, the crew records:
 - **Heart rate:** average and maximum per loop, and drift (how much the average rises across the race at the same pace). Read from Apple Health when a watch is worn. A rising heart rate at the same effort can signal dehydration or heat stress.
 - **Time on feet, distance, pace, and elevation gain** per loop.
 - **Temperature and humidity** for the race town, from a weather lookup. Same privacy rule as the town: only the town name is sent.
-- **Strava (proposed):** past runs and their heart rate, pace, and cadence for baseline and comparison. The app would need its own Strava sign-in to read this; the Strava link used during planning works only in that planning session.
+- **Where it comes from:** Apple Health. Strava isn't used, because its API policy (June 1, 2026) doesn't allow this kind of analysis.
 
 ### 5c. Optional, per loop, if the athlete can
 
 - Perceived effort (1 to 10).
 - Body weight before and after the race (measures sweat loss, so the crew can estimate fluid and sodium needs). Done before and after, not during.
-
-### 5d. Athlete check-in (before the race)
-
-- Sleep the night before the race, and any known stomach issues.
-- Recent illness or injury.
 
 **Measures we leave out for now:** sweat sodium (needs a lab test; varies widely between people), and blood tests (not practical at an aid station). Revisit if athletes ask for them.
 
@@ -143,7 +130,7 @@ The athlete sits down after the race and taps one button. The app runs the analy
 **What the debrief does, in order:**
 
 1. **Data check.** Shows what was logged, what's missing, and how complete each loop is. Says how much confidence the rest can have.
-2. **What happened.** Per loop: food and fluid against goals, caffeine, bathroom, feelings, heart rate and drift, pace, and anything flagged for safety.
+2. **What happened.** Per loop: food and fluid against goals, caffeine, bathroom, feelings, heart rate and drift, and pace.
 3. **Changes for the next race.** 3 to 5 suggested changes, each with:
    - the change (for example, "start the carb goal at 60 g per hour, not 45 g");
    - the evidence (which loops, which logs, and what the numbers were);
@@ -168,8 +155,8 @@ Every default the app uses (carb rate, fluid rate, caffeine limit, sodium) must 
 - **Sodium:** depends on sweat loss, which varies widely between athletes. The app starts from the label-based goal and adjusts from the athlete's own history.
 
 **Requirements:**
-- The app shows the source next to each default.
-- A default is only a starting point. The debrief changes it only where the athlete's data supports the change.
+- The app shows typical ranges with their source, marked "Recommendation only, not medical advice". It never fills them in as goals. The ranges in the app are carbs 30 to 50 g and fluids 450 to 750 mL an hour (International Society of Sports Nutrition, 2019), and caffeine up to about 3 mg per kg at once and 400 mg in 24 hours (EFSA, 2015). Sodium has no range, because it varies a lot from person to person.
+- A range is only a starting point. The debrief changes it only where the athlete's data supports the change.
 
 ## 8. Learning over time (Phase 3)
 
@@ -179,19 +166,18 @@ Every default the app uses (carb rate, fluid rate, caffeine limit, sodium) must 
 
 ## 9. Non-functional requirements
 
-- **Offline:** everything works without signal, except barcode lookup, the town lookup, and the weather lookup.
+- **Offline:** everything works without signal, except barcode lookup, brand search, the first sign-in, the town lookup, and the weather lookup.
 - **Battery and heat:** the app must still work on a phone that's warm and low on battery. Keep the screen simple, and avoid heavy work during a race.
 - **Accessibility:** text grows with the phone's text size setting. Buttons are big enough to tap with cold or gloved hands.
 - **Colour:** follows the sun at the race or the phone's clock, and the athlete or crew can override it.
 - **Reliability:** race state is saved on every change. Test by swiping the app away mid-loop and checking nothing is lost.
-- **Privacy:** health data (heart rate, weight, medical items, emergency contact) stays on the phone. Only the barcode and the town name leave the phone.
+- **Privacy:** health data (heart rate, weight, medical items) stays on the phone until the athlete shares a race with their crew. Only the barcode, food search words and the town name leave the phone.
 
 ## 10. Success measures (to agree)
 
 - An athlete and crew can finish setup in under 20 minutes, the evening before the race, once the profile is done.
 - A crew member can log a full stop in under 30 seconds.
 - After a test race, the debrief's suggested changes are judged useful by the athlete at least half the time.
-- The safety message appears whenever confusion or vomiting is logged. Tested on a phone.
 - After two races, the debrief's accepted changes are traceable to the logs that support them.
 
 ## 11. Out of scope (for now)
@@ -212,9 +198,9 @@ Every default the app uses (carb rate, fluid rate, caffeine limit, sodium) must 
 | Sweat sodium and needs vary widely between athletes | Defaults are only a starting point, and the debrief and learning phase adjust them |
 | The athlete is too delirious to check the app | Crew does the logging; the athlete's input is set before the race |
 | Crew skips or forgets logs during a race | Show missing entries per loop, keep the logging to a few taps |
-| Heart rate or Strava data is missing or doesn't match the race | Debrief states what is missing and lowers confidence |
+| Heart rate data is missing or doesn't match the race | Debrief states what is missing and lowers confidence |
 | The app presents a pattern from one race as a rule | Show loop counts and confidence; never a rule from one race |
-| Medical or safety advice is wrong or too late | Clear safety message, a "not medical advice" note, and a doctor's check for caffeine and medication questions |
+| The app's information is taken as medical advice | A "not medical advice" note, and a doctor's check for caffeine and medication questions |
 
 ## 13. Working practices
 
@@ -233,3 +219,20 @@ Every default the app uses (carb rate, fluid rate, caffeine limit, sodium) must 
 - 2026-12-27: Added the post-race debrief (section 6): data check, what happened, 3 to 5 changes with evidence and confidence, and the athlete accepts, edits, or rejects each one. Runs after the first race, then after each race.
 - 2026-12-27: Defaults must cite a source (section 7). Carb, fluid, and caffeine figures are marked "to verify" until checked against the current source.
 - 2026-12-27: Heart rate and Strava are proposed as connected data sources. Neither is built yet; Strava would need the app's own sign-in.
+- 2026-12-28: Removed the "get medical help" message, and the per-loop fields for urine colour, vomiting, responsiveness, energy score, bloating, heartburn and pain. Crew can type these in the note. The app still states that it isn't medical advice.
+- 2026-12-28: The athlete profile no longer asks for an emergency contact. The app has no crew roles, "what to bring" list, drop bags, nearest hospital, plan sharing or readiness check, so the crew sees less that distracts.
+- 2026-12-28: The crew the athlete chooses will be able to see the profile, including medical details, once sharing exists.
+- 2026-12-28: Sign in with Apple is offered first, with "Continue without an account" below it.
+- 2026-12-28: Typical ranges are shown with a source and never filled in. Carbs and fluids are given by the hour, because the research supports a body-weight range only for caffeine.
+- 2026-12-28: Apple Health replaces Strava for the analysis. Long training runs count toward learning.
+- 2026-12-28: Date of birth and body weight are now required. The font goes back to Verdana, and buttons are dark purple instead of white.
+- 2026-12-28: The runner on Home was removed until a new drawing is chosen. Forms are deep plum with an orange main button. The barcode number can no longer be typed in.
+- 2026-12-28: The USDA food list is part of the app, so searching for plain foods works without signal and without a key.
+- 2026-12-29: No button is orange on purple. Every screen except sign-in and Home follows the time of day, instead of deep plum forms. Home has a new runner: a plain silhouette with no face or hair, so no gender, in an ultra runner's sun cap and vest.
+- 2026-12-29: The brand database often has no caffeine listed (none of 60 Red Bull entries did). Anything added as caffeine, or named like a caffeinated drink, must have its caffeine filled in before saving (0 allowed), and shows under Needs nutrition until then. The built-in list has Red Bull, Zero and Sugarfree with the maker's caffeine numbers.
+- 2026-12-29: After "Athlete is in", the food to eat and the scheduled items to carry or take are separate cards, logged separately. The bottle is its own card: water goes out on every loop, and the schedule decides which carb powder and electrolytes the crew puts in it. The race screen's ready card separates them too.
+- 2026-12-29: Carb powder never counts toward the food carb goal. Food alone has to reach it, and the powder's carbs are shown separately.
+- 2026-12-29: Anything with caffeine stays out of the food suggestions, unless it's only a trace (under 10 mg a serving). The athlete sets its times under Caffeine on the schedule page.
+- 2026-12-29: Electrolytes, salt tabs and carb powder added as food move to their own sections by name. The food form has one row of categories (food or drink, electrolytes, caffeine, carb powder, gel, other supplement), and the athlete's choice is kept. Carbs in an electrolyte mix are extra, like carb powder.
+- 2026-12-29: The log shows only the carbs taken in for each loop, without the goal, and every loop has an Edit button. On the Race tab, the loop's goals are a small strip at the top, the bottle is titled "To carry", and "Log more" is gone.
+- 2026-12-29: The Race page fits on one screen without scrolling.

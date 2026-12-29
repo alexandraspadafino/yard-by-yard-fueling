@@ -52,6 +52,8 @@ public struct Race: Codable, Equatable, Identifiable, Sendable {
     public var town: Town?
     /// Remind when nothing has been logged for this long. nil is off.
     public var reminderAfter: TimeInterval?
+    /// How long a fixed-time race lasts, and a distance race's target and cut-off, in seconds from the start.
+    public var length, target, cutoff: TimeInterval?
 
     public init(id: UUID = UUID(), name: String, scheduledStart: Date, format: RaceFormat, tracking: Tracking,
                 loopMeters: Double? = nil, unit: DistanceUnit = .miles, town: Town? = nil, reminderAfter: TimeInterval? = nil) {
@@ -136,8 +138,11 @@ public struct FuelingPlan: Codable, Equatable, Sendable {
     public var targets: [LoopTarget]
     public var scheduled: [ScheduledItem]
     public var caffeine: [CaffeineTime]
+    /// The water that goes out on every loop, in milliliters. nil until someone says how big the bottle is.
+    public var bottle: Double?
 
-    public init(targets: [LoopTarget] = [], scheduled: [ScheduledItem] = [], caffeine: [CaffeineTime] = []) {
+    public init(targets: [LoopTarget] = [], scheduled: [ScheduledItem] = [], caffeine: [CaffeineTime] = [], bottle: Double? = nil) {
+        self.bottle = bottle
         self.targets = targets; self.scheduled = scheduled; self.caffeine = caffeine
     }
 

@@ -1,16 +1,67 @@
 import SwiftUI
+import YardCore
+
+/// Where the first screen shows the logo and name, so the launch animation can glide them there.
+struct BrandKey: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) { value.merge(nextValue()) { $1 } }
+}
+
+/// The logo and name at the top of the sign-in and Home screens. Invisible until the launch animation has landed on it.
+struct BrandHeader: View {
+    @Environment(\.isLaunching) private var isLaunching
+    static let nameSize: CGFloat = 46
+
+    var body: some View {
+        VStack(spacing: 2) {
+            LaunchLogo(lap: 1).frame(width: 96, height: 96)
+                .anchorPreference(key: BrandKey.self, value: .bounds) { ["logo": $0] }
+            Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: Self.nameSize)).foregroundStyle(.white).fixedSize()
+                .anchorPreference(key: BrandKey.self, value: .bounds) { ["name": $0] }
+        }
+        .opacity(isLaunching ? 0 : 1)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Yard by Yard").accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// Fades in once the launch animation has landed.
+    func appearsAfterLaunch() -> some View { modifier(AppearsAfterLaunch()) }
+}
+private struct AppearsAfterLaunch: ViewModifier {
+    @Environment(\.isLaunching) private var isLaunching
+    func body(content: Content) -> some View {
+        // Made new when the animation lands. Buttons that were there but invisible could ignore their first tap,
+        // when VoiceOver had read the screen meanwhile.
+        ZStack {
+            if isLaunching { content.hidden() } else { content.transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.45), value: isLaunching)
+    }
+}
 
 /// Shown once over the first screen on a cold launch. The measurements come from design/LAUNCH_ANIMATION.md.
+/// It ends by gliding the logo and name to their places on the screen below, which has the same purple background.
 struct LaunchAnimation: View {
+    let logo: CGRect?
+    let name: CGRect?
+    /// Set by a tap anywhere.
+    let isSkipped: Bool
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// How much of the lap is done, from 0 to 1.
     @State private var lap = 0.0
+    @State private var hasLanded = false
+    @State private var isLeaving = false
 
     var body: some View {
         GeometryReader { screen in
             let scale = screen.size.height / 874
             let center = CGPoint(x: screen.size.width / 2, y: 348.5 * scale)
+            let nameFont = UIFont(name: "BarlowCondensed-Bold", size: 64), tall = nameFont?.lineHeight ?? 77
+            // The spec places the name by its baseline.
+            let nameCenter = CGPoint(x: center.x, y: 540.5 * scale - (nameFont?.ascender ?? 64) + tall / 2)
+            let toLogo = hasLanded ? logo : nil, toName = hasLanded ? name : nil
             Color("LaunchBackground")
                 .overlay {
                     ForEach(0..<8) { i in
@@ -18,14 +69,26 @@ struct LaunchAnimation: View {
                         Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
                             .stroke(.white.opacity(0.34 - 0.035 * Double(i)), lineWidth: 2)
                     }
+                    .opacity(hasLanded ? 0 : 1)
                 }
-                .overlay { LaunchLogo(lap: reduceMotion ? 1 : lap).frame(width: 184, height: 184).position(center) }
-                .overlay(alignment: .top) { line("Yard by Yard", .custom("BarlowCondensed-Bold", fixedSize: 64), baseline: 540.5 * scale) }
-                .overlay(alignment: .top) { line("Fuel smarter every ultra", .custom("Barlow-Medium", fixedSize: 18), baseline: 581.5 * scale) }
+                .overlay {
+                    LaunchLogo(lap: reduceMotion ? 1 : lap).frame(width: 184, height: 184)
+                        .scaleEffect((toLogo?.width ?? 184) / 184)
+                        .position(toLogo.map { CGPoint(x: $0.midX, y: $0.midY) } ?? center)
+                }
+                .overlay {
+                    Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: 64)).foregroundStyle(.white).fixedSize()
+                        .scaleEffect(toName == nil ? 1 : BrandHeader.nameSize / 64)
+                        .position(toName.map { CGPoint(x: $0.midX, y: $0.midY) } ?? nameCenter)
+                }
+                .overlay(alignment: .top) {
+                    Text("Fuel smarter every ultra").font(.custom("Barlow-Medium", fixedSize: 18)).foregroundStyle(.white).fixedSize()
+                        .alignmentGuide(.top) { $0[.firstTextBaseline] - 581.5 * scale }
+                        .opacity(hasLanded ? 0 : 1)
+                }
         }
-        .ignoresSafeArea()
-        .contentShape(.rect)
-        .onTapGesture(perform: finish)
+        .allowsHitTesting(false)
+        .onChange(of: isSkipped) { land() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Yard by Yard")
         .task {
@@ -37,18 +100,20 @@ struct LaunchAnimation: View {
                     withAnimation(.timingCurve(0.45, 0.05, 0.25, 1, duration: 2)) { lap = 1 }
                     try await Task.sleep(for: .seconds(2 + 0.4))
                 }
-                finish()
-            } catch {} // Skipped with a tap.
+                land()
+            } catch {} // The page went away.
         }
     }
 
-    private func line(_ text: String, _ font: Font, baseline: CGFloat) -> some View {
-        Text(text).font(font).foregroundStyle(.white).fixedSize()
-            .alignmentGuide(.top) { $0[.firstTextBaseline] - baseline }
+    private func land() {
+        guard !isLeaving else { return }
+        isLeaving = true
+        if reduceMotion { return finish() }
+        withAnimation(.easeInOut(duration: 0.55)) { lap = 1; hasLanded = true } completion: { finish() }
     }
 }
 
-private struct LaunchLogo: View {
+struct LaunchLogo: View {
     let lap: Double
 
     var body: some View {

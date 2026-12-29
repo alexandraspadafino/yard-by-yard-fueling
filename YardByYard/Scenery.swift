@@ -2,23 +2,6 @@ import SwiftUI
 import YardCore
 
 private extension GraphicsContext {
-    /// The runner, in thick rounded strokes, facing right.
-    func drawRunner(at origin: CGPoint, scale: CGFloat, color: Color) {
-        var c = self
-        c.translateBy(x: origin.x, y: origin.y)
-        c.scaleBy(x: scale, y: scale)
-        c.fill(Path(ellipseIn: CGRect(x: 51.5, y: 1.5, width: 19, height: 19)), with: .color(color))
-        let limbs: [(CGFloat, [(CGFloat, CGFloat)])] = [
-            (4, [(62, 5), (74, 7)]), (17, [(53, 31), (45, 60)]), (7.5, [(52, 29), (33, 41), (39, 57)]),
-            (7.5, [(55, 30), (63, 47), (78, 39)]), (10, [(46, 62), (68, 72), (64, 96)]), (7, [(64, 97), (74, 98)]),
-            (10, [(44, 62), (36, 85), (13, 82)]), (7, [(12, 82), (7, 91)])]
-        for (width, points) in limbs {
-            var p = Path()
-            p.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
-            c.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-        }
-    }
-
     func drawTree(x: CGFloat, base: CGFloat, width: CGFloat, height: CGFloat, color: Color) {
         var p = Path()
         p.addLines([CGPoint(x: x - width / 2, y: base), CGPoint(x: x, y: base - height), CGPoint(x: x + width / 2, y: base)])
@@ -36,16 +19,9 @@ private extension GraphicsContext {
     }
 }
 
-/// The trail at the top of setup pages. The runner moves along it as questions are answered.
-struct TrailScene: View, Animatable {
+/// The strip of trail at the top of setup pages.
+struct TrailScene: View {
     @Environment(\.theme) private var theme
-    /// 0 to 1, or nil for the scenery alone.
-    var progress: Double?
-
-    var animatableData: Double {
-        get { progress ?? 0 }
-        set { if progress != nil { progress = newValue } }
-    }
 
     var body: some View {
         Canvas { context, size in
@@ -67,32 +43,23 @@ struct TrailScene: View, Animatable {
             c.fill(Path(CGRect(x: 0, y: 0, width: 390, height: h)),
                    with: .linearGradient(Gradient(colors: [Color(theme.skyTop), Color(theme.skyBottom)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
             c.drawStars([(28, 62), (74, 96), (112, 58), (268, 72), (306, 100), (348, 60), (376, 92)], theme: theme)
-            c.drawSun(x: 196, y: b - 72, radius: 58, color: Color(theme.sun).opacity(0.35))
-            c.drawSun(x: 196, y: b - 72, radius: 40, color: Color(theme.sun))
+            // The sun rises from behind the hills and sets there again, and the moon takes over at night.
+            c.drawSun(x: 268, y: b - 66, radius: 22, color: Color(RGB(0xcdb5ff)).opacity(theme.darkness))
+            let sun = b - 72 + 90 * (1 - theme.sunHeight)
+            c.drawSun(x: 196, y: sun, radius: 58, color: Color(theme.sun).opacity(0.35 * theme.sunHeight))
+            c.drawSun(x: 196, y: sun, radius: 40, color: Color(theme.sun))
             c.fill(hill(far), with: .color(Color(theme.farHill).opacity(0.6)))
             c.fill(hill(middle), with: .color(Color(theme.farHill)))
             for (x, k) in [(24, 0.8), (40, 1.1), (352, 1), (370, 0.75)] as [(CGFloat, CGFloat)] {
                 c.drawTree(x: x, base: middle(x) + 3, width: 18 * k, height: 30 * k, color: Color(theme.trees))
             }
             c.fill(hill(near), with: .color(Color(theme.nearHill)))
-            if let progress {
-                let x = 34 + progress * 290
-                c.stroke(line(near, 16, 356), with: .color(Color(theme.trail)), style: StrokeStyle(lineWidth: 4, lineCap: .round, dash: [1, 9]))
-                c.stroke(line(near, 16, x), with: .color(Color(theme.trail)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                let flag = CGPoint(x: 356, y: near(356) - 1)
-                var pole = Path(); pole.move(to: flag); pole.addLine(to: CGPoint(x: flag.x, y: flag.y - 34))
-                c.stroke(pole, with: .color(Color(theme.runner)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                var cloth = Path()
-                cloth.addLines([CGPoint(x: flag.x, y: flag.y - 34), CGPoint(x: flag.x + 20, y: flag.y - 27), CGPoint(x: flag.x, y: flag.y - 19)])
-                c.fill(cloth, with: .color(Color(theme.button)))
-                c.drawRunner(at: CGPoint(x: x - 22, y: near(x) - 51), scale: 0.52, color: Color(theme.runner))
-            }
         }
         .accessibilityHidden(true)
     }
 }
 
-/// The large scene on the Welcome screen.
+/// The large scene on the sign-in and Home screens, with a runner on the trail.
 struct WelcomeScene: View {
     @Environment(\.theme) private var theme
 
@@ -128,11 +95,16 @@ struct WelcomeScene: View {
             path.addCurve(to: pt(262, 330), control1: pt(294, 288), control2: pt(262, 300))
             path.closeSubpath()
             c.fill(path, with: .color(Color(theme.background).opacity(0.85)))
-            c.drawRunner(at: pt(120, 76), scale: 1.62, color: Color(RGB(0x2b0f2e)))
+        }
+        .overlay {
+            GeometryReader { scene in
+                let s = scene.size.width / 390
+                Image("Runner").resizable().frame(width: 129 * s, height: 180 * s).position(x: 200 * s, y: 176 * s)
+            }
         }
         .aspectRatio(390 / 330, contentMode: .fit)
         .accessibilityElement()
-        .accessibilityLabel(theme.isDark ? "A runner on a trail in front of the moon" : "A runner on a trail in front of the sun")
+        .accessibilityLabel("A person running on a trail through the hills")
         .accessibilityAddTraits(.isImage)
     }
 }

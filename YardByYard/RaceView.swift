@@ -5,7 +5,7 @@ enum ColorChoice: String, Codable { case sun, day, night }
 
 /// Race day. The colors follow the sun at the race's town, unless the crew picks one look.
 struct RaceView: View {
-    enum Tab: String, CaseIterable { case race = "Race", foods = "Foods", log = "Log", crew = "Crew" }
+    enum Tab: String, CaseIterable { case race = "Race", foods = "Foods", log = "Log", settings = "Settings" }
     @Environment(AppModel.self) private var model
     let book: RaceBook
     @State private var tab = Tab.race
@@ -26,14 +26,16 @@ struct RaceView: View {
                         if book.race.actualStart == nil { StartPage(book: book, now: time.date) } else { UnderWayPage(book: book, now: time.date) }
                     case .foods: FoodsTab(book: book, page: $foodPage)
                     case .log: TabPage(title: "Log") {
-                        if book.race.actualStart == nil { Text("Everything you log will show up here once the race starts.").font(.yard(14.5)) } else { LogContent(book: book, now: time.date) }
+                        if book.race.actualStart == nil { Text("Everything you log will show up here once the race starts.").font(.yard(16)) } else { LogContent(book: book, now: time.date) }
                     }
-                    case .crew: CrewPage(book: book)
+                    case .settings: SettingsPage(book: book)
                     }
-                    if foodPage == nil || tab != .foods { TabBar(tab: $tab) }
+                    if foodPage == nil || tab != .foods { TabBar(tab: $tab, foodsNeedWork: model.foods(of: book).contains(where: \.needsNutrition)) }
                 }
             }
             .environment(\.theme, theme)
+            // Only before the start, so nobody leaves a race by accident.
+            .environment(\.goHome, book.race.actualStart == nil ? { model.goHome() } : nil)
             .preferredColorScheme(theme.isDark ? .dark : .light)
         }
     }
@@ -42,23 +44,26 @@ struct RaceView: View {
 private struct TabBar: View {
     @Environment(\.theme) private var theme
     @Binding var tab: RaceView.Tab
-    private let icons: [RaceView.Tab: String] = [.race: "figure.run", .foods: "fork.knife", .log: "list.bullet", .crew: "person.2"]
+    /// Puts a dot on Foods, for something typed in a hurry that has no nutrition yet.
+    let foodsNeedWork: Bool
+    private let icons: [RaceView.Tab: String] = [.race: "figure.run", .foods: "fork.knife", .log: "list.bullet", .settings: "gearshape"]
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(RaceView.Tab.allCases, id: \.self) { t in
-                let isOn = t == tab
+                let isOn = t == tab, hasDot = t == .foods && foodsNeedWork
                 Button { tab = t } label: {
                     VStack(spacing: 3) {
                         Image(systemName: icons[t] ?? "circle").font(.system(size: 18, weight: .semibold)).frame(height: 22)
-                        Text(t.rawValue).font(.yard(12, bold: isOn, as: .caption))
+                            .overlay(alignment: .topTrailing) { if hasDot { Circle().fill(Color(theme.accent)).frame(width: 9, height: 9).offset(x: 9, y: -1) } }
+                        Text(t.rawValue).font(.yard(13, bold: isOn, as: .caption))
                         Capsule().fill(isOn ? Color(theme.accent) : .clear).frame(width: 28, height: 3)
                     }
                     .frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(StillButton())
                 .foregroundStyle(Color(isOn ? theme.cardInk : theme.cardMutedInk))
-                .accessibilityLabel("\(t.rawValue) tab").accessibilityAddTraits(isOn ? .isSelected : [])
+                .accessibilityLabel("\(t.rawValue) tab\(hasDot ? ", some foods need nutrition" : "")").accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(.top, 4)
@@ -70,6 +75,9 @@ private struct TabBar: View {
 struct RaceHero: View {
     @Environment(\.theme) private var theme
     let title: String
+    /// Room kept clear on the right, for the buttons on top of the picture.
+    var clear: CGFloat = 18
+    var height: CGFloat = 104
 
     var body: some View {
         GeometryReader { screen in
@@ -109,51 +117,83 @@ struct RaceHero: View {
                     hill([(pt(390, 222), pt(90, 222), pt(210, 236))], from: pt(0, 240), Color(theme.background))
                 }
                 .accessibilityHidden(true)
-                Text(title).font(.yard(44, bold: true, as: .largeTitle)).foregroundStyle(Color(theme.skyInk))
-                    .minimumScaleFactor(0.6).lineLimit(1).padding(.leading, 18).padding(.top, top + 12)
+                Text(title).font(.yard(26, bold: true, as: .largeTitle)).foregroundStyle(Color(theme.skyInk))
+                    .minimumScaleFactor(0.6).lineLimit(2).padding(.leading, 16).padding(.trailing, clear).padding(.top, top + 12)
                     .accessibilityAddTraits(.isHeader)
             }
-            .frame(height: 190 + top).offset(y: -top)
+            .frame(height: height + top).offset(y: -top)
         }
-        .frame(height: 190)
+        .frame(height: height)
     }
 }
 
 /// Hero on top, content below, main button always in reach.
-struct RacePage<Content: View, Footer: View>: View {
+/// Its parts are boxed in AnyView on purpose. A phone's main thread has only 1 MB of stack, and this page is
+/// built once for every size that's tried, which is too much when the parts are stored inside each other.
+struct RacePage: View {
     @Environment(\.theme) private var theme
-    let title: String
-    var done: (() -> Void)?
-    @ViewBuilder let content: Content
-    @ViewBuilder let footer: Footer
+    @Environment(\.goHome) private var goHome
+    private let title: String
+    /// Packs the content closer, step by step, until it all shows without scrolling. The Race tab uses this.
+    private let fits: Bool
+    private let menu: AnyView?
+    private let content: AnyView
+    private let footer: AnyView
+
+    init<Menu: View, Content: View, Footer: View>(title: String, fits: Bool = false, @ViewBuilder menu: () -> Menu, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.title = title; self.fits = fits
+        self.menu = Menu.self == EmptyView.self ? nil : AnyView(MoreMenu(items: menu))
+        self.content = AnyView(content()); self.footer = AnyView(footer())
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            RaceHero(title: title).overlay(alignment: .topTrailing) {
-                if let done {
-                    Button(action: done) {
-                        Text("Done").font(.yard(16, bold: true)).foregroundStyle(Color(theme.cardInk))
-                            .padding(.horizontal, 20).frame(minHeight: 48).background(Color(theme.card), in: .capsule)
-                    }
-                    .padding(.trailing, 18).padding(.top, 14)
-                }
+        GeometryReader { space in
+            VStack(spacing: 0) {
+                // A lower picture on the smallest phones, where every line counts.
+                hero(fits && space.size.height < 640 ? 72 : 104)
+                middle
+                VStack(spacing: 8) { footer }.padding(.horizontal, 16).padding(.vertical, 10)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18).padding(.vertical, 10)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            VStack(spacing: 8) { footer }.padding(.horizontal, 18).padding(.vertical, 10)
         }
         .foregroundStyle(Color(theme.ink))
         .background(Color(theme.background).ignoresSafeArea())
+    }
+
+    private func hero(_ height: CGFloat) -> some View {
+        RaceHero(title: title, clear: goHome != nil ? 136 : menu != nil ? 82 : 18, height: height).overlay(alignment: .topTrailing) {
+            HStack(spacing: 8) {
+                HomeButton()
+                menu
+            }
+            .padding(.trailing, 16).padding(.top, 14)
+        }
+    }
+
+    @ViewBuilder private var middle: some View {
+        if fits {
+            ViewThatFits(in: .vertical) {
+                ForEach(0..<5) { AnyView(column($0)) }
+                // Only for the very largest text sizes, where cutting something off would be worse.
+                AnyView(ScrollView { column(4) })
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+        } else {
+            ScrollView { column(0) }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private func column(_ tightness: Int) -> some View {
+        VStack(alignment: .leading, spacing: [12, 10, 8, 6, 5][tightness]) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, [10, 6, 4, 2, 0][tightness])
+            .environment(\.tightness, tightness)
     }
 }
 
 /// What the plan calls for in one loop.
 struct LoopPlan: View {
     @Environment(\.theme) private var theme
+    @Environment(\.tightness) private var tightness
     let book: RaceBook
     let loop: Int
 
@@ -167,6 +207,10 @@ struct LoopPlan: View {
                     RowLine()
                     line(book.foods[item.foodID]?.name ?? "", detail(item))
                 }
+                if let bottle = book.plan.bottle {
+                    RowLine()
+                    line("Water", "\(book.names([Food.water.id: bottle / FluidUnit.millilitersPerOunce])), in the bottle")
+                }
                 if book.hasUnplacedItems(inLoop: loop) {
                     RowLine()
                     Text("Items set by the hour or clock show up here once \(section) \(loop) begins.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk)).padding(.vertical, 9)
@@ -176,15 +220,16 @@ struct LoopPlan: View {
     }
 
     private func detail(_ item: DueItem) -> String {
-        (item.servings.map(servingsText) ?? "Amount not listed") + (item.isCaffeine ? ", caffeine" : item.place == .carried ? ", carried" : ", at the stop")
+        (item.servings.map(servingsText) ?? "Amount not listed") + (item.isCaffeine ? ", caffeine" : book.foods[item.foodID]?.goesInBottle == true ? ", in the bottle" : item.place == .carried ? ", carried" : ", at the stop")
     }
 
     private func line(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.yard(14.5, bold: true))
+        let layout = tightness > 1 ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+        return layout {
+            Text(title).font(.yard(tightness > 2 ? 13 : 16, bold: true))
             Text(detail).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, [9, 6, 5, 3, 1][tightness])
         .accessibilityElement(children: .combine)
     }
 }
@@ -197,27 +242,32 @@ struct StartPage: View {
     @State private var confirmsStart = false
     @State private var confirmsDelete = false
 
-    private var section: String { book.race.tracking.section }
+    private var wait: TimeInterval { book.race.scheduledStart.timeIntervalSince(now) }
 
     var body: some View {
-        RacePage(title: "\(section.capitalized) 1") {
-            Text(book.race.name).font(.yard(18, bold: true))
-            Text(book.race.scheduledStart.raceText(book.race)).font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-            Text("Nothing to take on \(section) 1").font(.yard(18, bold: true)).padding(.top, 4)
-            Text(book.race.advancesByClock ? "Fueling starts with \(section) 2." : "Fueling starts when the athlete comes in from \(section) 1.").font(.yard(14.5))
-            Text("Up next, \(section) 2").font(.yard(14.5, bold: true)).padding(.top, 4)
-            LoopPlan(book: book, loop: 2)
-            Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(OutlineButton())
-            if book.race.reminderAfter != nil { BlockedNote() }
-            Button("Delete this race") { confirmsDelete = true }
-                .font(.yard(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color(theme.mutedInk))
-        } footer: {
-            Button("Start race") {
-                // An early tap while looking around shouldn't start a race that's hours away.
-                if abs(book.race.scheduledStart.timeIntervalSinceNow) > 3600 { confirmsStart = true } else { start() }
+        RacePage(title: book.race.name, fits: true) {
+            Button("Delete this race", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+        } content: {
+            Card {
+                VStack(alignment: .leading, spacing: 3) {
+                    countdown.font(.yard(26, bold: true, as: .title)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    Text(book.race.scheduledStart.raceText(book.race)).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
+                .accessibilityElement(children: .combine)
             }
-            .buttonStyle(MainButton())
-            Text("Started already? You can fix the start time after.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
+            Text("Fueling starts with \(book.race.tracking.section) 2").font(.yard(16, bold: true)).padding(.top, 4)
+            LoopPlan(book: book, loop: 2)
+            Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(SecondButton())
+            if book.race.reminderAfter != nil { BlockedNote() }
+        } footer: {
+            // Quiet until the last hour, so looking around doesn't start a race that's days away.
+            if wait > 3600 {
+                Button("Start race") { confirmsStart = true }.buttonStyle(SecondButton())
+            } else {
+                Button("Start race", action: start).buttonStyle(MainButton())
+                Text("Started already? You can fix the start time after.").font(.yard(13)).foregroundStyle(Color(theme.mutedInk))
+            }
         }
         .alert("Start the race now?", isPresented: $confirmsStart) {
             Button("Start now", action: start)
@@ -229,13 +279,20 @@ struct StartPage: View {
         } message: { Text("This deletes the race, its plan and its foods from this phone. It can't be undone.") }
     }
 
+    private var countdown: Text {
+        if wait <= 0 { return Text("Ready to start") }
+        if wait < 86400 { return Text("Starts in ") + Text(timerInterval: min(.now, book.race.scheduledStart)...book.race.scheduledStart, countsDown: true) }
+        let hours = Int(wait / 3600), days = hours / 24, left = hours % 24
+        return Text("Starts in \(days) day\(days == 1 ? "" : "s")\(left == 0 ? "" : ", \(left) hour\(left == 1 ? "" : "s")")")
+    }
+
     private func start() {
         model.change(book) { $0.start(at: .now) }
-        if book.race.reminderAfter != nil { Task { await model.reminders.ask() } }
+        if book.race.reminderAfter != nil || book.clockStartsLoops { Task { await model.reminders.ask() } }
     }
 }
 
-/// The main race screen, while the athlete is out.
+/// The main race screen, while the athlete is out: the goals, the clock, what to have ready and one big button.
 struct UnderWayPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
@@ -243,85 +300,145 @@ struct UnderWayPage: View {
     let now: Date
     @State private var fixesStart = false
     @State private var changesGoals = false
+    /// Kept here, so every version of the card that's tried for size has it.
+    @State private var idea: Suggestion?
+
+    private struct Need: Equatable { let book: RaceBook; let loop: Int }
+    /// The loop the crew is getting food ready for.
+    private var serving: Int {
+        let loop = book.currentLoop(at: now)
+        return (book.race.advancesByClock || book.breakNow(at: now) != nil) && loop > 1 ? loop : loop + 1
+    }
 
     var body: some View {
-        let loop = book.currentLoop(at: now), section = book.race.tracking.section
+        let loop = book.currentLoop(at: now), section = book.race.tracking.section, byClock = book.race.advancesByClock
         let onBreak = book.breakNow(at: now) != nil, last = loop - 1
-        RacePage(title: "\(section.capitalized) \(loop)") {
+        RacePage(title: "\(section.capitalized) \(loop)", fits: true) {
+            Button("Fix start time", systemImage: "clock") { fixesStart = true }
+            Button("Change goals from \(section) \(loop + 1)", systemImage: "target") { changesGoals = true }
+            Button("Change the plan", systemImage: "list.bullet.clipboard") { model.changePlan(of: book) }
+        } content: {
+            GoalStrip(book: book, loop: serving)
             ClockCard(book: book, now: now)
-            if loop == 1 {
-                Text("Nothing to take on \(section) 1").font(.yard(18, bold: true))
-                Text("Up next, \(section) 2").font(.yard(14.5, bold: true))
-                LoopPlan(book: book, loop: 2)
+            if serving == loop {
+                ReadyCard(book: book, loop: loop, idea: idea, title: "Still to have on \(section) \(loop)")
             } else {
-                GoalBars(book: book, loop: loop)
-                macros(loop)
-                scheduled(loop, section)
+                ReadyCard(book: book, loop: loop + 1, idea: idea, title: byClock ? "Up next, \(section) \(loop + 1)" : "Ready for when they come in")
             }
-            HStack {
-                Text("Started at \(book.race.start.raceText(book.race, time: true))").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-                Spacer()
-                Button("Fix start time") { fixesStart = true }.font(.yard(14, bold: true)).frame(minHeight: 44)
-            }
-            if loop > 1 {
-                Button("Change the goals from \(section) \(loop + 1)") { changesGoals = true }.buttonStyle(OutlineButton())
-            }
-            Button("See or change the plan") { model.changePlan(of: book) }.buttonStyle(OutlineButton())
-            if loop > 1, !book.race.advancesByClock {
-                Button("Log more for \(section) \(loop)") { model.openStop(book, loop: loop) }
-                    .font(.yard(14.5, bold: true)).frame(maxWidth: .infinity, minHeight: 44)
-            }
+            if let next = book.nextCaffeine(after: now) { Text("Next caffeine: \(next.at.raceText(book.race, time: true))").font(.yard(16, bold: true)) }
         } footer: {
-            if book.race.advancesByClock {
+            if byClock {
                 Button("Log food") { model.openStop(book, loop: loop) }.buttonStyle(MainButton())
             } else if onBreak, !book.clockStartsLoops {
                 Button("Athlete is out") { model.athleteIsOut(book, after: last) }.buttonStyle(MainButton())
                 // For when nobody tapped it as they left.
-                Button("Already back from \(section) \(loop)") { model.athleteIsIn(book, from: loop) }.font(.yard(14.5, bold: true)).frame(minHeight: 44)
+                Button("Already back from \(section) \(loop)") { model.athleteIsIn(book, from: loop) }.font(.yard(16, bold: true)).frame(minHeight: 44)
             } else {
                 Button("Athlete is in") { model.athleteIsIn(book, from: loop) }.buttonStyle(MainButton())
                 if let out = book.log.wentOut(after: last), !book.clockStartsLoops, now.timeIntervalSince(out) < 600 {
-                    Button("Athlete isn't out yet") { model.undoDeparture(book, after: last) }.font(.yard(14.5, bold: true)).frame(minHeight: 44)
+                    Button("Athlete isn't out yet") { model.undoDeparture(book, after: last) }.font(.yard(16, bold: true)).frame(minHeight: 44)
                 }
             }
+        }
+        .task(id: Need(book: book, loop: serving)) {
+            let book = book, loop = serving
+            let found = await Task.detached { book.suggestions(forLoop: loop).first }.value
+            if !Task.isCancelled { idea = found }
         }
         .sheet(isPresented: $fixesStart) { FixStart(book: book).environment(\.theme, theme).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $changesGoals) { GoalEditor(book: book, fromLoop: loop + 1).environment(\.theme, theme).presentationDetents([.medium, .large]) }
     }
+}
 
-    private func macros(_ loop: Int) -> some View {
-        let total = book.log.total(inLoop: loop, foods: book.foods)
-        return Card {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .topLeading), count: 3), alignment: .leading, spacing: 12) {
-                ForEach([.caffeine, .calories, .potassium, .magnesium, .fluids] as [Nutrient], id: \.self) { n in
-                    // A plus means some food's label doesn't list it, so the real amount could be higher.
-                    cell(n.title, n.text(total.nutrients[n], mayBeMore: total.missing[n] != nil))
+extension [DueItem] {
+    /// "Carry" when everything goes along, or both when something is taken at the stop.
+    var carryTitle: String { allSatisfy { $0.place == .carried } ? "Carry" : "Carry or take" }
+}
+
+/// What the crew should have in hand for one loop: the first food suggestion, and apart from it, what the schedule calls for.
+private struct ReadyCard: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.tightness) private var tightness
+    let book: RaceBook
+    let loop: Int
+    let idea: Suggestion?
+    let title: String
+
+    var body: some View {
+        let due = book.dueToCarry(inLoop: loop), needsFood = !book.hasLoggedFood(inLoop: loop), hasBottle = book.needsBottle(inLoop: loop) || !book.dueInBottle(inLoop: loop).isEmpty
+        let taken = due.filter { $0.place == .atStop }, carried = due.filter { $0.place == .carried }
+        let eats = needsFood ? idea?.lines(book) ?? [] : [], carries = hasBottle || !carried.isEmpty
+        Card {
+            VStack(alignment: .leading, spacing: [7, 5, 3, 3, 1][tightness]) {
+                Text(title).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                // Side by side when there's little room, with "Take" in the shorter column.
+                if tightness > 2 {
+                    let bottleLines = hasBottle ? book.dueInBottle(inLoop: loop).count + 1 : 0, takesLeft = eats.count + taken.count <= carried.count + bottleLines
+                    HStack(alignment: .top, spacing: 12) {
+                        if !eats.isEmpty || (takesLeft && !taken.isEmpty) {
+                            VStack(alignment: .leading, spacing: 3) { eat(eats); if takesLeft { take(taken) } }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if carries || (!takesLeft && !taken.isEmpty) { VStack(alignment: .leading, spacing: 3) { if !takesLeft { take(taken) }; if carries { carry(carried, hasBottle) } }.frame(maxWidth: .infinity, alignment: .leading) }
+                    }
+                } else {
+                    eat(eats)
+                    if !eats.isEmpty, !taken.isEmpty || carries { divider }
+                    take(taken)
+                    if !taken.isEmpty, carries { divider }
+                    if carries { carry(carried, hasBottle) }
                 }
-                cell("Next caffeine", book.nextCaffeine(after: now).map { $0.at.raceText(book.race, time: true) } ?? "None")
+                if due.isEmpty, !hasBottle, idea == nil || !needsFood { Text(needsFood ? "Nothing scheduled. Pick any food." : "Everything planned is logged.").font(.yard(16, bold: true)) }
+                if book.hasUnplacedItems(inLoop: loop) {
+                    Text("Items set by the hour or clock show up once they're in.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                }
             }
-            .padding(.vertical, 10)
-            if [.caffeine, .calories, .potassium, .magnesium, .fluids].contains(where: { total.missing[$0] != nil && total.nutrients[$0] > 0 }) {
-                Text("+ means a food's label didn't list it, so there may be more.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, [12, 8, 4, 2, 0][tightness])
+            .accessibilityElement(children: .combine)
         }
     }
 
-    private func cell(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
-            Text(value).font(.yard(14.5, bold: true))
+    private var divider: some View { RowLine().padding(.vertical, [5, 3, 2, 0, 0][tightness]) }
+    private func heading(_ text: String) -> some View { Text(text).font(.yard(tightness > 1 ? 13 : 16, bold: true)) }
+
+    @ViewBuilder private func eat(_ lines: [String]) -> some View {
+        if !lines.isEmpty {
+            heading("Eat")
+            ForEach(lines, id: \.self) { line($0, "fork.knife") }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func scheduled(_ loop: Int, _ section: String) -> some View {
-        let all = amounts(book.due(inLoop: loop)), left = amounts(book.stillDue(inLoop: loop))
-        if !all.isEmpty { (Text("On this \(section): ").bold() + Text(book.names(all))).font(.yard(14.5)) }
-        if !left.isEmpty { Text("Not logged yet: \(book.names(left))").font(.yard(14.5, bold: true)) }
+    @ViewBuilder private func take(_ items: [DueItem]) -> some View {
+        if !items.isEmpty {
+            heading("Take before going out")
+            list(items) { $0.isCaffeine ? "bolt.fill" : "pills.fill" }
+        }
     }
 
-    private func amounts(_ items: [DueItem]) -> [UUID: Double] { items.reduce(into: [:]) { $0[$1.foodID, default: 0] += $1.servings ?? 0 }.filter { $0.value > 0 } }
+    @ViewBuilder private func carry(_ items: [DueItem], _ hasBottle: Bool) -> some View {
+        heading("To carry")
+        if hasBottle {
+            let mixed = book.dueInBottle(inLoop: loop)
+            if book.needsBottle(inLoop: loop) { line(book.plan.bottle.map { book.names([Food.water.id: $0 / FluidUnit.millilitersPerOunce]) } ?? "Water", "drop.fill") }
+            if !mixed.isEmpty {
+                list(mixed) { _ in "plus" }
+                Text("Mixed into the bottle").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk)).padding(.leading, 30)
+            }
+        }
+        list(items) { _ in "pills.fill" }
+    }
+
+    private func list(_ items: [DueItem], icon: @escaping (DueItem) -> String) -> some View {
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+            line(item.servings.map { book.names([item.foodID: $0]) } ?? book.foods[item.foodID]?.name ?? "", icon(item))
+        }
+    }
+
+    private func line(_ text: String, _ icon: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: icon).font(.system(size: tightness > 1 ? 13 : 15, weight: .semibold)).frame(width: 20).accessibilityHidden(true)
+            Text(text).font(.yard([26, 20, 16, 16, 13][tightness], bold: true)).minimumScaleFactor(0.7)
+        }
+    }
 }
 
 struct FixStart: View {
@@ -340,15 +457,15 @@ struct FixStart: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Text("When did it start?").font(.yard(22, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
+                Text("When did it start?").font(.yard(26, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
                 Field(label: "Start time") {
                     DatePicker("Start time", selection: $time, in: ...Date.now).labelsHidden()
                 }
                 .environment(\.timeZone, book.race.timeZone)
                 if book.race.scheduledStart <= .now {
-                    Button("Use the planned time, \(book.race.scheduledStart.raceText(book.race, time: true))") { time = book.race.scheduledStart }.buttonStyle(OutlineButton())
+                    Button("Use the planned time, \(book.race.scheduledStart.raceText(book.race, time: true))") { time = book.race.scheduledStart }.buttonStyle(SecondButton())
                 }
-                if let problem { Text(problem).font(.yard(13.5, bold: true)) }
+                if let problem { Text(problem).font(.yard(13, bold: true)) }
                 Button("Save") {
                     var ok = false
                     model.change(book) { ok = $0.fixStart(to: time, now: .now) }
@@ -356,9 +473,9 @@ struct FixStart: View {
                 }
                 .buttonStyle(MainButton())
                 if book.canCancelStart {
-                    Button("The race hasn't started") { model.change(book) { $0.cancelStart() }; dismiss() }.buttonStyle(OutlineButton())
+                    Button("The race hasn't started") { model.change(book) { $0.cancelStart() }; dismiss() }.buttonStyle(SecondButton())
                 }
-                Button("Cancel") { dismiss() }.font(.yard(15, bold: true)).frame(minHeight: 44)
+                Button("Cancel") { dismiss() }.font(.yard(16, bold: true)).frame(minHeight: 44)
             }
             .multilineTextAlignment(.center)
             .foregroundStyle(Color(theme.ink))

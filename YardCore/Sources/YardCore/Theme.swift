@@ -41,12 +41,14 @@ public struct RGB: Equatable, Sendable {
     }
 }
 
-/// The approved "Night trail" colors for one moment: purple at night, pink and orange at sunrise and sunset, golden by day.
+/// The approved "Night trail" colors for one moment: purple at night, pink and orange at sunrise and sunset, golden by day. The main button is purple at night, lilac around sunrise and sunset, and burnt orange only on the cream of daytime, never on purple.
 public struct Theme: Equatable, Sendable {
     public let background, skyTop, skyBottom, card, farHill, nearHill, trees, sun: RGB
     public let ink, mutedInk, cardInk, cardMutedInk, skyInk: RGB
     /// `button` sits on the background, `accent` sits on a card.
     public let button, onButton, accent, onAccent: RGB
+    /// Anything to tap that isn't the main button. `chosen` is the picked answer. Never white, so it can't be mistaken for a card.
+    public let choice, onChoice, chosen, onChosen: RGB
     /// Progress and chart bars on a card.
     public let bar: RGB
     public let line, trail, runner: RGB
@@ -55,6 +57,8 @@ public struct Theme: Equatable, Sendable {
     /// 0 below the horizon, 1 at its highest. Places the sun in the sky.
     public let sunHeight: Double
     public var isDark: Bool { ink == Self.light }
+    /// For pickers and fields that sit on a card.
+    public var hasDarkCards: Bool { cardInk == Self.light }
 
     static let light = RGB(0xfffdfb), dark = RGB(0x1a0905)
 
@@ -62,27 +66,27 @@ public struct Theme: Equatable, Sendable {
 
     // Order: background, sky top, sky bottom, card, far hill, near hill, sun, light button, dark button.
     private static func colors(_ hex: UInt32...) -> [RGB] { hex.map { RGB($0) } }
-    private static let night = colors(0x150932, 0x150932, 0x1f0e47, 0x271452, 0x38217a, 0x5d36b3, 0xff9a6a, 0x6c3dd0, 0x8a2462)
-    private static let day = colors(0xfffaf3, 0xffc24a, 0xffe79e, 0xffffff, 0xffa07a, 0xf4735e, 0xfff8dc, 0xffc58f, 0xcf2f5f)
+    private static let night = colors(0x150932, 0x150932, 0x1f0e47, 0x271452, 0x38217a, 0x5d36b3, 0xff9a6a, 0x7c3fe0, 0x8f3410)
+    private static let day = colors(0xfffaf3, 0xffc24a, 0xffe79e, 0xffffff, 0xffa07a, 0xf4735e, 0xfff8dc, 0xffc58f, 0xc2460f)
     /// Minutes from sunrise.
     private static let rise: [(Double, [RGB])] = [
         (-95, night),
-        (-55, colors(0x3a1455, 0x2c1257, 0x7a2c78, 0x4d2068, 0x6d2f8a, 0x96409c, 0xff9a6a, 0x8a4bd0, 0x8a2462)),
-        (-25, colors(0x6b2058, 0x5a1f6b, 0xd9527c, 0x7d2c66, 0xa83a80, 0xc94c78, 0xffa45e, 0xee9ab4, 0x8a2462)),
-        (-11, colors(0xb52f6c, 0xa02e74, 0xf5708a, 0x8f2a62, 0xcf4a83, 0xe8606f, 0xffc07a, 0xffd0a0, 0x8a1a52)),
-        (-1, colors(0xfa9aa0, 0xee6f9b, 0xff9870, 0xffd2cb, 0xe65c86, 0xf57a5e, 0xffe0a8, 0xffd0a0, 0x8f1a50)),
-        (12, colors(0xffd3c6, 0xf78fb0, 0xffb26b, 0xfff6f1, 0xf0708f, 0xfb8f52, 0xfff0c4, 0xffc58f, 0xa81f5c)),
-        (50, colors(0xffe0bd, 0xffb58c, 0xffd27a, 0xfffaf1, 0xff9a62, 0xffae45, 0xfff6d6, 0xffc58f, 0xc22a63)),
+        (-55, colors(0x3a1455, 0x2c1257, 0x7a2c78, 0x4d2068, 0x6d2f8a, 0x96409c, 0xff9a6a, 0x9a5cf0, 0x8f3410)),
+        (-25, colors(0x6b2058, 0x5a1f6b, 0xd9527c, 0x7d2c66, 0xa83a80, 0xc94c78, 0xffa45e, 0xe3a6f2, 0x8f3410)),
+        (-11, colors(0xb52f6c, 0xa02e74, 0xf5708a, 0x8f2a62, 0xcf4a83, 0xe8606f, 0xffc07a, 0xf3c4ee, 0x8a2f0c)),
+        (-1, colors(0xfa9aa0, 0xee6f9b, 0xff9870, 0xffd2cb, 0xe65c86, 0xf57a5e, 0xffe0a8, 0xf3c4ee, 0x8a2f0c)),
+        (12, colors(0xffd3c6, 0xf78fb0, 0xffb26b, 0xfff6f1, 0xf0708f, 0xfb8f52, 0xfff0c4, 0xffc58f, 0xa83a0c)),
+        (50, colors(0xffe0bd, 0xffb58c, 0xffd27a, 0xfffaf1, 0xff9a62, 0xffae45, 0xfff6d6, 0xffc58f, 0xbd430e)),
         (110, day)]
     /// Minutes from sunset.
     private static let set: [(Double, [RGB])] = [
         (-120, day),
-        (-50, colors(0xffdca8, 0xffb347, 0xffcf80, 0xfffaf0, 0xff9440, 0xf5743f, 0xfff3cf, 0xffc58f, 0xc22a63)),
-        (-5, colors(0xffc4ae, 0xfb7a45, 0xff9f86, 0xfff4ee, 0xea4f7d, 0xc93a86, 0xffe2a0, 0xffc58f, 0xb8245c)),
-        (7, colors(0xf98d84, 0xf0605a, 0xff8a78, 0xffd0c2, 0xd63f7c, 0xb83284, 0xffcb86, 0xffd0a0, 0x8a1a50)),
-        (17, colors(0xb03066, 0xa02c68, 0xf0646c, 0x8c2a60, 0xc03a7c, 0xa0348c, 0xffb070, 0xffd0a0, 0x8a1a52)),
-        (30, colors(0x6a1d55, 0x571c69, 0xe0566f, 0x7c2a64, 0xa3347c, 0x7d3098, 0xff9a5c, 0xee9ab4, 0x8a2462)),
-        (60, colors(0x34134f, 0x271050, 0x6b2a7a, 0x471e66, 0x612c8c, 0x7436ab, 0xff9a6a, 0x8a4bd0, 0x8a2462)),
+        (-50, colors(0xffdca8, 0xffb347, 0xffcf80, 0xfffaf0, 0xff9440, 0xf5743f, 0xfff3cf, 0xffc58f, 0xbd430e)),
+        (-5, colors(0xffc4ae, 0xfb7a45, 0xff9f86, 0xfff4ee, 0xea4f7d, 0xc93a86, 0xffe2a0, 0xffc58f, 0xb03e0d)),
+        (7, colors(0xf98d84, 0xf0605a, 0xff8a78, 0xffd0c2, 0xd63f7c, 0xb83284, 0xffcb86, 0xf3c4ee, 0x8a2f0c)),
+        (17, colors(0xb03066, 0xa02c68, 0xf0646c, 0x8c2a60, 0xc03a7c, 0xa0348c, 0xffb070, 0xf3c4ee, 0x8a2f0c)),
+        (30, colors(0x6a1d55, 0x571c69, 0xe0566f, 0x7c2a64, 0xa3347c, 0x7d3098, 0xff9a5c, 0xe3a6f2, 0x8f3410)),
+        (60, colors(0x34134f, 0x271050, 0x6b2a7a, 0x471e66, 0x612c8c, 0x7436ab, 0xff9a6a, 0x9a5cf0, 0x8f3410)),
         (100, night)]
 
     public init(_ clock: SunClock) {
@@ -101,6 +105,21 @@ public struct Theme: Equatable, Sendable {
             }
         } else { c = keys[keys.count - 1].colors }
 
+        self.init(c, sunHeight: smooth((m + h + 35) / 110) * (1 - smooth((m - h + 80) / 115)),
+                  darkness: 1 - smooth((m + h + 60) / 60) * (1 - smooth((m - h) / 50)))
+    }
+
+    /// The bright purple of the launch animation, for signing in and Home.
+    public static let launch: Theme = {
+        // Same order as the other colors. Dark purple is for tapping, pale lavender is for reading and typing.
+        let c = colors(0xb757eb, 0xb757eb, 0xcf8cf5, 0xf0e2fc, 0x9b3fd1, 0x7d2ab5, 0xf2f2f7, 0xffffff, 0x7d2ab5)
+        return Theme(c, ink: light, button: RGB(0x2e0a4a), onButton: light, accent: RGB(0x4a1470), choice: RGB(0x4a1470), chosen: RGB(0x2e0a4a), sunHeight: 1, darkness: 0.6)
+    }()
+
+    private init(_ c: [RGB], ink chosenInk: RGB? = nil, button chosenButton: RGB? = nil, onButton chosenOnButton: RGB? = nil, accent chosenAccent: RGB? = nil,
+                 choice chosenChoice: RGB? = nil, chosen chosenChosen: RGB? = nil,
+                 sunHeight: Double, darkness: Double) {
+        func smooth(_ x: Double) -> Double { let t = min(1, max(0, x)); return t * t * (3 - 2 * t) }
         func best(_ on: RGB...) -> RGB {
             let l = on.map { Self.light.contrast(with: $0) }.min()!, d = on.map { Self.dark.contrast(with: $0) }.min()!
             return l >= d ? Self.light : Self.dark
@@ -118,21 +137,22 @@ public struct Theme: Equatable, Sendable {
         }
         background = c[0]; skyTop = c[1]; skyBottom = c[2]; card = c[3]; farHill = c[4]; nearHill = c[5]
         trees = c[5].mixed(with: RGB(0x3d0f3d), 0.28)
-        ink = best(c[0]); cardInk = best(c[3])
-        mutedInk = muted(ink, c[0]); cardMutedInk = muted(cardInk, c[3])
-        skyInk = best(c[1], c[1].mixed(with: c[2], 0.4))
+        ink = chosenInk ?? best(c[0]); cardInk = best(c[3])
+        mutedInk = chosenInk ?? muted(ink, c[0]); cardMutedInk = muted(cardInk, c[3])
+        skyInk = chosenInk ?? best(c[1], c[1].mixed(with: c[2], 0.4))
         let lightInk = ink == Self.light, lightCardInk = cardInk == Self.light
-        button = lightInk ? pushed(c[7], c[0], 2.8) : pushed(c[8], c[0], 2.8)
-        accent = lightCardInk ? pushed(c[7], c[3], 2) : pushed(c[8], c[3], 2.8)
+        button = chosenButton ?? (lightInk ? pushed(c[7], c[0], 2.8) : pushed(c[8], c[0], 2.8))
+        accent = chosenAccent ?? (lightCardInk ? pushed(c[7], c[3], 2) : pushed(c[8], c[3], 2.8))
         bar = pushed(accent, c[3], 3)
-        onButton = best(button); onAccent = best(accent)
+        onButton = chosenOnButton ?? best(button); onAccent = best(accent)
+        choice = chosenChoice ?? c[3].mixed(with: c[5], lightCardInk ? 0.6 : 0.4); onChoice = best(choice)
+        chosen = chosenChosen ?? cardInk.mixed(with: c[4], 0.35); onChosen = best(chosen)
         line = lightCardInk ? c[3].mixed(with: Self.dark, 0.38)
             : c[3].mixed(with: RGB(0xffffff), max(0, 0.45 - c[3].luminance)).mixed(with: Self.dark, 0.13 * smooth((c[3].luminance - 0.3) / 0.5))
         sun = c[0].luminance < 0.05 ? RGB(0xcdb5ff) : c[6].mixed(with: RGB(0xffffff), 0.1)
         trail = lightInk ? RGB(0xe2d3ff) : RGB(0xffffff)
         runner = lightInk ? RGB(0xfbf7ff) : RGB(0x2b0f2e)
-        sunHeight = smooth((m + h + 35) / 110) * (1 - smooth((m - h + 80) / 115))
-        darkness = 1 - smooth((m + h + 60) / 60) * (1 - smooth((m - h) / 50))
+        self.sunHeight = sunHeight; self.darkness = darkness
     }
 
     public var colors: [RGB] {

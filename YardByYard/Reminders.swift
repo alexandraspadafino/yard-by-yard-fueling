@@ -8,6 +8,7 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     /// True when the person has turned notifications off for this app.
     private(set) var areBlocked = false
     @ObservationIgnored private var planned: [Reminder] = []
+    @ObservationIgnored private var closing: Closing?
     @ObservationIgnored private var raceName = ""
     @ObservationIgnored private let center = UNUserNotificationCenter.current()
 
@@ -16,10 +17,14 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
+    /// A backyard loop that closes in 10 minutes.
+    struct Closing: Equatable { let at: Date; let loop: Int }
+
     /// Replaces everything planned before.
-    func plan(_ reminders: [Reminder], for name: String) {
-        guard reminders != planned || name != raceName else { return }
+    func plan(_ reminders: [Reminder], closing: Closing?, for name: String) {
+        guard reminders != planned || closing != self.closing || name != raceName else { return }
         planned = reminders
+        self.closing = closing
         raceName = name
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()
@@ -31,6 +36,14 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, reminder.at.timeIntervalSinceNow), repeats: false)
             center.add(UNNotificationRequest(identifier: "reminder-\(i)", content: content, trigger: trigger))
         }
+        if let closing, closing.at > .now {
+            let content = UNMutableNotificationContent()
+            content.title = "Loop \(closing.loop) closes in 10 minutes"
+            content.body = name
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, closing.at.timeIntervalSinceNow), repeats: false)
+            center.add(UNNotificationRequest(identifier: "closing", content: content, trigger: trigger))
+        }
     }
 
     /// Asks the first time only. iOS remembers the answer.
@@ -38,9 +51,11 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         if await center.notificationSettings().authorizationStatus == .notDetermined {
             _ = try? await center.requestAuthorization(options: [.alert, .sound])
             // Alerts planned before the answer were refused, so plan them again.
-            let (reminders, name) = (planned, raceName)
+            let (reminders, closing, name) = (planned, closing, raceName)
             planned = []
-            plan(reminders, for: name)
+            self.closing = nil
+            raceName = ""
+            plan(reminders, closing: closing, for: name)
         }
         await check()
     }
@@ -67,11 +82,11 @@ struct BlockedNote: View {
     var body: some View {
         if model.reminders.areBlocked {
             VStack(spacing: 8) {
-                Text("Notifications are off for this app, so the reminder can't alert you.").font(.yard(13.5, bold: true))
+                Text("Notifications are off for this app, so the reminder can't alert you.").font(.yard(13, bold: true))
                 Button("Turn on in Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
-                .buttonStyle(OutlineButton())
+                .buttonStyle(SecondButton())
             }
         }
     }

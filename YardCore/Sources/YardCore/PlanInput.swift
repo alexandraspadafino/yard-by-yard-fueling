@@ -49,7 +49,7 @@ public enum LoopList {
 extension RaceDraft {
     public var section: String { tracking?.section ?? "loop" }
     /// Only caffeine supplements are planned. A drink like cola still counts toward caffeine when it's logged, but it isn't scheduled.
-    public var caffeineFoods: [Food] { foods.filter { !$0.canSuggest && ($0.label[.caffeine] ?? 0) > 0 } }
+    public var caffeineFoods: [Food] { foods.filter { $0.hasCaffeineDose || (!$0.canSuggest && ($0.label[.caffeine] ?? 0) > 0) } }
 
     public func timeZone(phone: TimeZone = .current) -> TimeZone { foundTown?.timeZone.flatMap(TimeZone.init(identifier:)) ?? phone }
 
@@ -95,9 +95,16 @@ extension RaceDraft {
         caffeine.removeAll { $0.foodID == id }
     }
 
+    /// The later goals change carbs and sodium, so the fluid goal carries on.
+    private func withFluids(_ target: LoopTarget) -> LoopTarget {
+        var target = target
+        target.goal.fluids = target.goal.fluids ?? fluidGoal
+        return target
+    }
+
     public func plan(phone: TimeZone = .current) -> FuelingPlan {
-        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [$0] } ?? []) + (raceGoalChanges ?? []) } ?? [], scheduled: scheduled,
-                    caffeine: sortedCaffeine.compactMap { p in date(of: p, phone: phone).map { CaffeineTime(id: p.id, at: $0, foodID: p.foodID, servings: p.servings) } })
+        FuelingPlan(targets: goal.map { [LoopTarget(goal: $0)] + (laterTarget.map { [withFluids($0)] } ?? []) + (raceGoalChanges ?? []) } ?? [], scheduled: scheduled,
+                    caffeine: sortedCaffeine.compactMap { p in date(of: p, phone: phone).map { CaffeineTime(id: p.id, at: $0, foodID: p.foodID, servings: p.servings) } }, bottle: bottle.flatMap { $0 > 0 ? $0 : nil })
     }
 
     public func book(phone: TimeZone = .current) -> RaceBook? {

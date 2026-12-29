@@ -1,35 +1,43 @@
 import SwiftUI
 import YardCore
 
-/// Setup layout: the trail on top, a rounded sheet of content, and the button pinned at the bottom.
+/// Setup layout: a strip of trail on top, a rounded sheet of content, and the button pinned at the bottom.
 struct SetupPage<Content: View, Footer: View>: View {
     @Environment(\.theme) private var theme
     let title: String
     var message: String?
+    /// Which question this is, out of how many. nil for pages that aren't a step.
     var step: Int?
+    var steps = 1
     var back: (() -> Void)?
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
-    static var steps: Int { 8 }
+    /// True once the page has moved up behind the buttons at the top.
+    @State private var isScrolled = false
+    @State private var hasKeyboard = false
 
     var body: some View {
         GeometryReader { screen in
-            let top = screen.safeAreaInsets.top, trail = 170 + top
+            let top = screen.safeAreaInsets.top, trail = 100 + top
             ScrollView {
                 VStack(spacing: 0) {
-                    TrailScene(progress: step.map { Double($0) / Double(Self.steps) }).frame(height: trail)
-                    VStack(spacing: 14) {
-                        Text(title).font(.yard(27, bold: true, as: .title)).accessibilityAddTraits(.isHeader)
-                        if let message { Text(message).font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk)) }
+                    TrailScene().frame(height: trail)
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(title).font(.yard(26, bold: true, as: .title)).accessibilityAddTraits(.isHeader)
+                        if let message { Text(message).font(.yard(13)).foregroundStyle(Color(theme.mutedInk)) }
                         content
                     }
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
                     .foregroundStyle(Color(theme.ink))
-                    .padding(.horizontal, 18).padding(.vertical, 24)
-                    .frame(maxWidth: .infinity, minHeight: max(0, screen.size.height + top - trail + 22))
-                    .background(Color(theme.background), in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
+                    .padding(.horizontal, 16).padding(.vertical, 24)
+                    .frame(maxWidth: .infinity, minHeight: max(0, screen.size.height + top - trail + 22), alignment: .topLeading)
+                    .background(Color(theme.background), in: UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16))
                     .padding(.top, -22)
                 }
+                .background(GeometryReader { page in
+                    let up = page.frame(in: .global).minY < -4
+                    Color.clear.onChange(of: up, initial: true) { isScrolled = up }
+                })
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -37,9 +45,17 @@ struct SetupPage<Content: View, Footer: View>: View {
             .overlay(alignment: .top) { header }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) { footer }.padding(.horizontal, 18).padding(.vertical, 10).background(Color(theme.background))
+            // Both leave room for the Done button that floats above the keyboard.
+            if Footer.self == EmptyView.self {
+                Color.clear.frame(height: hasKeyboard ? 50 : 0)
+            } else {
+                VStack(spacing: 8) { footer }.padding(.horizontal, 16).padding(.vertical, 10)
+                    .padding(.bottom, hasKeyboard ? 50 : 0).background(Color(theme.background))
+            }
         }
         .background(Color(theme.background).ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in hasKeyboard = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in hasKeyboard = false }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -51,23 +67,20 @@ struct SetupPage<Content: View, Footer: View>: View {
     private var header: some View {
         VStack(spacing: 10) {
             HStack {
-                if let back { Button(action: back) { pill("‹ Back") }.buttonStyle(.plain).accessibilityLabel("Back") }
+                if let back { Button(action: back) { Pill { Text("‹ Back") } }.buttonStyle(.plain).accessibilityLabel("Back") }
                 Spacer()
+                HomeButton()
             }
             if let step {
                 GeometryReader { bar in
-                    Capsule().fill(Color(theme.accent)).frame(width: bar.size.width * CGFloat(step) / CGFloat(Self.steps))
+                    Capsule().fill(Color(theme.accent)).frame(width: bar.size.width * CGFloat(step) / CGFloat(steps))
                 }
                 .frame(height: 8).padding(3).background(Color(theme.card), in: .capsule)
-                .accessibilityElement().accessibilityLabel("Setup progress").accessibilityValue("Question \(step) of \(Self.steps)")
+                .accessibilityElement().accessibilityLabel("Setup progress").accessibilityValue("Question \(step) of \(steps)")
             }
         }
-        .padding(.horizontal, 18).padding(.top, 6)
-    }
-
-    private func pill(_ text: String) -> some View {
-        Text(text).font(.yard(14, bold: true)).foregroundStyle(Color(theme.cardInk))
-            .padding(.horizontal, 14).frame(minHeight: 44).background(Color(theme.card), in: .capsule)
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 8)
+        .background { if isScrolled { Color(theme.background).ignoresSafeArea(edges: .top) } }
     }
 }
 
@@ -82,7 +95,7 @@ struct SetupView: View {
     }
 }
 
-private struct Questions: View {
+struct Questions: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -92,66 +105,79 @@ private struct Questions: View {
     @State private var searchFailedFor: String?
     @State private var foodPage: FoodPage?
     @State private var planPage: PlanPage?
-    @State private var editing: PlanReview.Part?
+    /// The page of this race's copy of the profile that's open.
+    @State private var profileStep: Int?
     /// The questions reopened from the plan review. The last one leads back to it.
     @State private var reopened: ClosedRange<Int>?
+    @State private var typesDistance = false
+    @State private var typesHours = false
+    @State private var changesBackyardLoop = false
+
+    private var step: Int { draft.question }
+    private var section: String { draft.section }
+    private var profile: Binding<AthleteProfile> { Binding { draft.profile ?? model.profile } set: { draft.profile = $0 } }
 
     var body: some View {
-        switch foodPage {
-        case nil:
-            if let planPage { planPageView(planPage) } else if draft.step >= 9 {
-                PlanReview(draft: $draft, editing: $editing, isChange: model.changingBook != nil, canEditRace: model.changingBook?.race.actualStart == nil,
-                           back: { if model.changingBook != nil { model.cancelChange() } else { back() } }, open: { planPage = $0 },
-                           editRace: { reopen(1...4) }, editFoods: { reopen(5...5) }, done: { model.finishSetup() })
-            } else { question }
-        case .add(let kind): AddFoodPage(kind: kind, back: { foodPage = nil }, open: { foodPage = $0 })
-        case .barcode(let kind): BarcodePage(kind: kind, back: { foodPage = .add(kind) }, open: { foodPage = $0 })
-        case .photo(let kind): AddFoodPage(kind: kind, back: { foodPage = .add(kind) }, open: { foodPage = $0 }, startsWithPhoto: true)
-        case .check(let food, let isNew, let note, let status):
-            FoodForm(food: food, isNew: isNew, note: note, status: status, back: { foodPage = isNew ? .add() : nil }) { saved in
-                if let i = draft.foods.firstIndex(where: { $0.id == saved.id }) { draft.foods[i] = saved } else { draft.foods.append(saved) }
-                foodPage = nil
-            } delete: {
-                draft.removeFood(food.id)
-                foodPage = nil
-            }
-        }
+        if foodPage != nil {
+            FoodFlow(foods: $draft.foods, page: $foodPage, allergies: profile.wrappedValue.allergies ?? [], past: model.pastFoods(without: draft.foods)) { draft.removeFood($0) }
+        } else if let planPage {
+            planPageView(planPage)
+        } else if let at = profileStep {
+            // Changes here stay with this race.
+            ProfilePages(profile: profile, step: at, isForOneRace: true, leave: { profileStep = nil }, finish: { profileStep = nil })
+        } else if step >= RaceDraft.review {
+            PlanReview(draft: draft, book: preview, isChange: model.changingBook != nil, canEditRace: model.changingBook?.race.actualStart == nil,
+                       back: { if model.changingBook != nil { model.cancelChange() } else { back() } },
+                       edit: { reopen($0) }, editProfile: { profileStep = $0 }, done: { model.finishSetup() })
+        } else { question }
     }
 
     @ViewBuilder private func planPageView(_ page: PlanPage) -> some View {
         let close = { planPage = nil }
         switch page {
-        case .caffeine(let old):
-            CaffeinePage(draft: draft, pick: old, back: close) { new in
+        case .caffeine(let old, let food):
+            CaffeinePage(draft: draft, pick: old, food: food, back: close) { new in
                 draft.caffeine = draft.caffeine.filter { $0.id != new.id } + [new]
                 planPage = nil
             } delete: {
                 draft.caffeine.removeAll { $0.id == old?.id }
                 planPage = nil
             }
-        case .schedule(let old, let kind):
-            SchedulePage(draft: draft, item: old, kind: kind, back: close) { new in
+        case .schedule(let old, let food):
+            SchedulePage(draft: draft, item: old, food: food, back: close) { new in
                 if let i = draft.scheduled.firstIndex(where: { $0.id == new.id }) { draft.scheduled[i] = new } else { draft.scheduled.append(new) }
                 planPage = nil
             } delete: {
                 draft.scheduled.removeAll { $0.id == old?.id }
                 planPage = nil
-            } addFood: { planPage = nil; foodPage = .add(kind) }
+            }
         }
     }
 
+    /// The race as it would be with these answers, for looking at the plan loop by loop.
+    private var preview: RaceBook? {
+        guard var book = model.changingBook else { return draft.book() }
+        book.apply(draft)
+        return book
+    }
+
     private var question: some View {
-        SetupPage(title: title, message: message, step: reopened == nil ? draft.step : nil, back: back) {
+        let questions = draft.questions
+        return SetupPage(title: title, message: message, step: reopened == nil ? (questions.firstIndex(of: step) ?? 0) + 1 : nil, steps: questions.count, back: back) {
             Group {
-                switch draft.step {
-                case 1: name
-                case 2: whenAndWhere
+                switch step {
+                case 1: details
                 case 3: kind
                 case 4: tracking
-                case 5: FoodList(foods: $draft.foods, compact: true) { foodPage = $0 }
+                case 5: FoodList(foods: $draft.foods, allergies: profile.wrappedValue.allergies ?? [], hasPast: !model.pastFoods(without: draft.foods).isEmpty) { foodPage = $0 }
                 case 6: GoalsQuestion(draft: $draft)
-                case 7: CaffeineQuestion(draft: draft, open: { planPage = $0 }, addFood: { foodPage = .add(.caffeine) })
-                default: ScheduleQuestion(draft: draft) { planPage = $0 }
+                default:
+                    FieldGroup {
+                        BottleField(milliliters: $draft.bottle)
+                        Text("This much water goes out on every \(draft.section). Carb powder and electrolytes go in it when you schedule them.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+                    }
+                    ScheduleQuestion(draft: draft, open: { planPage = $0 }, goToFoods: goToFoods)
                 }
             }
             .focused($isTyping)
@@ -160,22 +186,29 @@ private struct Questions: View {
                 if isSearching { ProgressView().tint(Color(theme.onButton)) } else { Text(nextTitle) }
             }
             .buttonStyle(MainButton())
-            .disabled(!draft.isAnswered(draft.step) || isSearching)
+            .disabled(!draft.isAnswered(step) || isSearching)
         }
     }
 
     private var title: String {
-        ["What's the race?", "When and where?", "What kind of race?", "How do you want to track?", "What are you fueling with?", "How much per \(section)?",
-         "When do you want caffeine?", "Anything on a schedule?"][min(max(draft.step, 1), 8) - 1]
+        switch step {
+        case 1: "Tell us about your race"
+        case 3: "What kind of race?"
+        case 4: "How do you want to track?"
+        case 5: "What are you fueling with?"
+        case 6: "How much per \(section)?"
+        default: "What's on a schedule?"
+        }
     }
-    private var section: String { draft.section }
-    private var nextTitle: String { reopened?.upperBound == draft.step ? "Back to the plan" : draft.step == 7 && draft.caffeine.isEmpty ? "No caffeine" : draft.step == 8 ? "See my plan" : "Next" }
+    private var nextTitle: String {
+        if closesReopened { return "Back to the plan" }
+        return step == 8 ? "See my plan" : "Next"
+    }
     private var message: String? {
-        switch draft.step {
-        case 5: "Add everything in your plan. Star your favorites."
-        case 6: "Your goals, starting with \(section) 2."
-        case 7: "Pick the times. The app brings it up on the \(section) when each time comes."
-        case 8: "Sodium pills, electrolytes, carb powder, water and caffeine."
+        switch step {
+        case 5: "Add everything you'll take: food, drinks, gels, electrolytes, caffeine and powders. Star your favorites."
+        case 6: "Goals start with \(section) 2. You start \(section) 1 already fueled."
+        case 8: "Here are the supplements you added. Schedule any you take at set times. Nothing is planned for \(section) 1."
         default: nil
         }
     }
@@ -184,7 +217,10 @@ private struct Questions: View {
 
     private func go(to step: Int) {
         isTyping = false
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) { draft.step = step }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.5)) {
+            if step == 4 { draft.suggestTracking() }
+            draft.step = step
+        }
     }
 
     private func reopen(_ steps: ClosedRange<Int>) {
@@ -192,38 +228,48 @@ private struct Questions: View {
         draft.step = steps.lowerBound
     }
 
+    /// From the plan review, the way back still ends at the plan.
+    private func goToFoods() {
+        if reopened != nil { reopened = 5...8 }
+        go(to: 5)
+    }
+
     private func back() {
-        if reopened?.lowerBound == draft.step { reopened = nil; return go(to: 9) }
-        if draft.step > 1 { go(to: draft.step - 1) } else { isTyping = false; model.leaveSetup() }
+        if reopened?.lowerBound == step { reopened = nil; return go(to: RaceDraft.review) }
+        if let previous = draft.question(before: step) { go(to: previous) } else { isTyping = false; model.goHome() }
     }
 
     private func next() {
         isTyping = false
-        if draft.step == 2 { return findTown() }
-        if reopened?.upperBound == draft.step { reopened = nil; return go(to: 9) }
-        go(to: draft.step + 1)
+        if step == 1 { return findTown() }
+        advance()
+    }
+
+    private func advance() {
+        if closesReopened { reopened = nil; return go(to: RaceDraft.review) }
+        go(to: draft.question(after: step))
+    }
+
+    /// True on the last reopened question. Changing the kind of race can add or remove the tracking question after it.
+    private var closesReopened: Bool {
+        guard let reopened else { return false }
+        return draft.question(after: step) > (reopened.lowerBound == 3 ? 4 : reopened.upperBound)
     }
 
     private func findTown() {
         let name = draft.town.trimmingCharacters(in: .whitespacesAndNewlines)
         // Nothing to look up, already found, or the athlete chose to go on without it.
-        if name.isEmpty || draft.foundTown != nil || searchFailedFor == name { return go(to: 3) }
+        if name.isEmpty || draft.foundTown != nil || searchFailedFor == name { return advance() }
         isSearching = true
         Task {
             let found = await TownLookup.find(name)
             isSearching = false
-            guard model.draft?.step == 2, draft.town.trimmingCharacters(in: .whitespacesAndNewlines) == name else { return }
-            if let found { draft.foundTown = found; go(to: 3) } else { searchFailedFor = name }
+            guard model.draft?.question == 1, draft.town.trimmingCharacters(in: .whitespacesAndNewlines) == name else { return }
+            if let found { draft.foundTown = found; advance() } else { searchFailedFor = name }
         }
     }
 
-    // MARK: Questions
-
-    private var name: some View {
-        Field(label: "Race name") {
-            TextField("Race name", text: $draft.name, prompt: Text("Race name").foregroundStyle(Color(theme.cardMutedInk))).textInputAutocapitalization(.words).submitLabel(.done)
-        }
-    }
+    // MARK: Race details
 
     /// The pickers show the race's own clock, so they work in a fixed time zone. The town's time zone is applied when the race is saved.
     private static let clock: Calendar = {
@@ -238,31 +284,57 @@ private struct Questions: View {
         }
     }
 
-    @ViewBuilder private var whenAndWhere: some View {
-        // Follows the page's day or night colors, so the date text is readable on its card at any time of day.
-        Group {
-            Field(label: "Date") {
-                DatePicker("Date", selection: start, displayedComponents: .date)
-                    .datePickerStyle(.compact).labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-            Field(label: "Start time") {
-                DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute)
-                    .datePickerStyle(.compact).labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+    @ViewBuilder private var details: some View {
+        if reopened == nil, let p = draft.profile, !p.cleanName.isEmpty { stillCorrect(p) }
+        FieldGroup {
+        Field(label: "Race name") {
+            TextField("Race name", text: $draft.name, prompt: Text("Pine Hollow Backyard").foregroundStyle(Color(theme.cardMutedInk)))
+                .textInputAutocapitalization(.words).submitLabel(.done).accessibilityLabel("Race name")
+        }
+        RowLine()
+        HStack(spacing: 10) {
+            Field(label: "Date") { DatePicker("Date", selection: start, displayedComponents: .date).datePickerStyle(.compact).labelsHidden() }
+            Field(label: "Start time") { DatePicker("Start time", selection: start, displayedComponents: .hourAndMinute).datePickerStyle(.compact).labelsHidden() }
         }
         .environment(\.timeZone, .gmt)
         .environment(\.calendar, Self.clock)
+        RowLine()
         Field(label: "Town (for sunrise and sunset)") {
             TextField("Town", text: $draft.town, prompt: Text("Town and state").foregroundStyle(Color(theme.cardMutedInk)))
                 .textInputAutocapitalization(.words).autocorrectionDisabled().submitLabel(.done).accessibilityLabel("Town")
                 .onChange(of: draft.town) { draft.foundTown = nil; searchFailedFor = nil }
         }
+        }
         if searchFailedFor != nil {
-            Text("That town couldn't be found. Check the spelling or your signal, or tap Next to go on without it.").font(.yard(13.5))
+            Text("That town couldn't be found. Check the spelling or your signal, or tap Next to go on without it.").font(.yard(13, bold: true))
         }
     }
+
+    private func stillCorrect(_ p: AthleteProfile) -> some View {
+        let weight = p.weight.map { "\($0.formatted(.number.precision(.fractionLength(0...1)))) \(p.usesKilograms ? "kg" : "lb")" }
+        let allergies = p.allergies.map { $0.isEmpty ? "No allergies" : "Allergies: \($0.formatted(.list(type: .and)))" }
+        return Card {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Still correct?").font(.yard(16, bold: true))
+                    Text([p.cleanName, weight, allergies].compactMap { $0 }.joined(separator: ". ")).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                }
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                Button("Change") { isTyping = false; profileStep = 1 }.buttonStyle(CardButton()).accessibilityLabel("Change your profile for this race")
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    // MARK: Kind of race
+
+    private struct Preset: Hashable { let title: String; let meters: Double }
+    private static let distances = [Preset(title: "50K", meters: 50_000), Preset(title: "50 miles", meters: 50 * 1609.344),
+                                    Preset(title: "100K", meters: 100_000), Preset(title: "100 miles", meters: 100 * 1609.344)]
+    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+
+    static func distanceName(_ meters: Double) -> String? { distances.first { abs($0.meters - meters) < 20 }?.title }
 
     @ViewBuilder private var kind: some View {
         let unit = draft.unit == .miles ? "miles" : "km"
@@ -275,39 +347,98 @@ private struct Questions: View {
         switch draft.kind {
         case nil: EmptyView()
         case .distance:
-            Text("50K, 100K, 100 miles and so on.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-            HStack(alignment: .bottom, spacing: 10) {
-                NumberField(label: "Race, \(unit)", value: $draft.raceDistance)
-                NumberField(label: "Each loop, \(unit)", prompt: "If any", value: $draft.loopDistance)
+            let chosen = draft.raceDistance.flatMap { Self.distanceName($0 * draft.unit.meters) }
+            let isOther = typesDistance || (draft.raceDistance != nil && chosen == nil)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(Self.distances, id: \.self) { p in
+                    Chip(title: p.title, isOn: !isOther && chosen == p.title) { typesDistance = false; draft.raceDistance = (p.meters / draft.unit.meters * 100).rounded() / 100 }
+                }
+                Chip(title: "Other", isOn: isOther) { typesDistance = true }
             }
+            if isOther { NumberField(label: "Race, \(unit)", value: $draft.raceDistance) }
+            NumberField(label: "Each loop, \(unit)", prompt: "Leave empty if there are no loops", value: $draft.loopDistance)
+            HStack(alignment: .bottom, spacing: 10) {
+                NumberField(label: "Target, hours", prompt: "Optional", value: $draft.targetHours)
+                NumberField(label: "Cut-off, hours", prompt: "Optional", value: $draft.cutoffHours)
+            }
+            units
         case .fixedTime:
-            Text("6, 12, 24 hours or more.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
+            let lengths: [Double] = [6, 12, 24, 48], isOther = typesHours || (draft.raceHours.map { !lengths.contains($0) } ?? false)
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(lengths, id: \.self) { h in Chip(title: "\(Int(h)) hours", isOn: !isOther && draft.raceHours == h) { typesHours = false; draft.raceHours = h } }
+                Chip(title: "Other", isOn: isOther) { typesHours = true }
+            }
+            if isOther { NumberField(label: "How many hours?", value: $draft.raceHours) }
             NumberField(label: "How far is each loop? (\(unit))", value: $draft.loopDistance)
+            units
         case .backyard:
-            Text("One loop every hour until one runner is left. A loop is \(draft.unit == .miles ? "4.17 miles" : "6.71 km").").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-            NumberField(label: "How far is each loop? (\(unit))", value: $draft.loopDistance)
-        }
-        if draft.kind != nil {
-            Segments(options: [("Miles", DistanceUnit.miles), ("Kilometers", .kilometers)],
-                     selection: Binding { draft.unit } set: { isTyping = false; draft.use($0) })
-        }
-    }
-
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
-    /// Choosing how to track also sets the reminder: nothing logged for an hour. The Crew tab can change it during the race.
-    private func chooseTracking(_ new: Tracking) {
-        draft.tracking = new
-        draft.reminderAfter = 3600
-    }
-
-    private var tracking: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            Tile(title: "By loop", icon: "arrow.clockwise", isOn: draft.tracking == .loop) { chooseTracking(.loop) }
-            Tile(title: "By aid station", icon: "mappin.and.ellipse", isOn: draft.tracking == .aidStation) { chooseTracking(.aidStation) }
-            Tile(title: "By time", detail: "Every hour", icon: "timer", isOn: draft.tracking == .time(hours: 1)) { chooseTracking(.time(hours: 1)) }
-            Tile(title: "No split", detail: "One total", icon: "minus", isOn: draft.tracking == .noSplit) { chooseTracking(.noSplit) }
+            Card {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\((draft.loopDistance ?? 0).formatted(.number.precision(.fractionLength(0...2)))) \(unit), every hour").font(.yard(16, bold: true))
+                        Text("Finish each loop within the hour to stay in.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+                    }
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+                    if !changesBackyardLoop { Button("Change") { changesBackyardLoop = true }.buttonStyle(CardButton()).accessibilityLabel("Change the loop distance") }
+                }
+                .padding(.vertical, 6)
+            }
+            if changesBackyardLoop {
+                NumberField(label: "How far is each loop? (\(unit))", value: $draft.loopDistance)
+                units
+            }
+            reminder
         }
     }
 
+    private var units: some View {
+        Segments(options: [("Miles", DistanceUnit.miles), ("Kilometers", .kilometers)], selection: Binding { draft.unit } set: { isTyping = false; draft.use($0) })
+    }
+
+    // MARK: Tracking
+
+    /// The Settings tab can change it during the race.
+    private var reminder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Remind me if nothing is logged for").font(.yard(16, bold: true)).padding(.top, 8)
+            Segments(options: reminderChoices, selection: $draft.reminderAfter)
+        }
+    }
+
+    @ViewBuilder private var tracking: some View {
+        VStack(spacing: 8) {
+            if draft.hasLoops || draft.tracking == .loop { choice("By loop", "Log each time the athlete finishes a loop", "arrow.clockwise", .loop) }
+            choice("By aid station", "Log at each stop on the course", "mappin.and.ellipse", .aidStation)
+            choice("Every hour", "Log by the clock, wherever the athlete is", "timer", .time(hours: 1))
+            choice("Just one total", "Keep a running total, with no sections", "sum", .noSplit)
+        }
+        reminder
+    }
+
+    private func choice(_ title: String, _ detail: String, _ icon: String, _ value: Tracking) -> some View {
+        let isOn = draft.tracking == value
+        return Button { draft.tracking = value } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 42)
+                    .foregroundStyle(Color(theme.cardInk))
+                    .background(Color(theme.card), in: .rect(cornerRadius: 16))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.yard(16, bold: true))
+                    Text(detail).font(.yard(13))
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(12).foregroundStyle(Color(isOn ? theme.onChosen : theme.onChoice))
+            .background(ButtonShape(isOn: isOn))
+        }
+        .buttonStyle(StillButton()).accessibilityElement(children: .combine).accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+let reminderChoices: [(String, TimeInterval?)] = [("Off", nil), ("45 min", 2700), ("1 hour", 3600), ("2 hours", 7200)]
+
+/// "50K", "31 miles" or similar.
+func raceDistanceName(_ meters: Double, _ unit: DistanceUnit) -> String {
+    Questions.distanceName(meters) ?? "\((meters / unit.meters).formatted(.number.precision(.fractionLength(0...2)))) \(unit == .miles ? "miles" : "km")"
 }

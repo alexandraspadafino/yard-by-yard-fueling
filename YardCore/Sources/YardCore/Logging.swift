@@ -5,6 +5,11 @@ public enum Feeling: String, Codable, CaseIterable, Sendable {
     /// These two steer the next suggestions toward salty or sweet foods.
     case salty = "Craving salty", sweet = "Craving sweet"
 
+    /// Shown as "Good" on its button. The stored word stays the same, so older races still open.
+    public var title: String { self == .good ? "Good" : rawValue }
+    /// The order of the buttons.
+    public static let shown: [Feeling] = [.good, .lowEnergy, .nausea, .cramping, .hot, .cold, .salty, .sweet]
+
     /// The feelings that change what's suggested.
     public static let steering: Set<Feeling> = [.nausea, .salty, .sweet]
 }
@@ -42,22 +47,52 @@ extension RaceBook {
     /// True once food has been logged on top of the scheduled items. After that, the screen stops suggesting.
     public func hasLoggedFood(inLoop loop: Int) -> Bool {
         let planned = due(inLoop: loop).reduce(into: [UUID: Double]()) { $0[$1.foodID, default: 0] += $1.servings ?? 0 }
-        return amounts(log.entries(inLoop: loop)).contains { $0.value > (planned[$0.key] ?? 0) + 0.001 }
+        return amounts(log.entries(inLoop: loop)).contains { $0.key != Food.water.id && foods[$0.key]?.isElectrolyte != true && foods[$0.key]?.isBottleCarbs != true && $0.value > (planned[$0.key] ?? 0) + 0.001 }
     }
 
-    /// Foods logged in this loop that may hold carbs or sodium the totals don't have.
-    /// Pills, powders and water often list only what they're for, so they count only when nothing is filled in.
+    /// Foods logged in this loop that may hold carbs, sodium or caffeine the totals don't have.
     public func incompleteFoods(inLoop loop: Int) -> [String] {
         Set(log.entries(inLoop: loop).map(\.foodID)).compactMap { foods[$0] }
-            .filter { $0.canSuggest ? $0.label[.carbs] == nil : $0.label == NutritionLabel() }.map(\.name).sorted()
+            .filter(\.needsNutrition).map(\.name).sorted()
     }
 
     public func nextCaffeine(after date: Date) -> CaffeineTime? { plan.caffeine.filter { $0.at > date }.min { $0.at < $1.at } }
 
     /// "2 × Gel + Banana", in a steady order. The number never wraps away from its food.
     public func names(_ amounts: [UUID: Double]) -> String {
-        amounts.compactMap { id, n in foods[id].map { ($0.name, n) } }.sorted { $0.0 < $1.0 }
-            .map { $0.1 == 1 ? $0.0 : "\($0.1.formatted(.number.precision(.fractionLength(0...2))))\u{a0}×\u{a0}\($0.0)" }.joined(separator: " + ")
+        let water = amounts[Food.water.id].map { [Self.waterText($0)] } ?? []
+        return (amounts.compactMap { id, n in id == Food.water.id ? nil : foods[id].map { ($0.name, n) } }.sorted { $0.0 < $1.0 }
+            .map { $0.1 == 1 ? $0.0 : "\($0.1.formatted(.number.precision(.fractionLength(0...2))))\u{a0}×\u{a0}\($0.0)" } + water).joined(separator: " + ")
+    }
+
+    private static func waterText(_ ounces: Double) -> String {
+        Nutrient.fluids.text(ounces * FluidUnit.millilitersPerOunce, mayBeMore: false).replacingOccurrences(of: " ", with: "\u{a0}") + "\u{a0}water"
+    }
+
+    // MARK: Quick checks at the stop
+
+    public mutating func logWater(milliliters: Double, loop: Int, by person: String, device: String, at date: Date) {
+        foods[Food.water.id] = .water
+        log.log(Food.water.id, amount: milliliters / FluidUnit.millilitersPerOunce, loop: loop, by: person, device: device, at: date)
+    }
+
+    /// A bottle: water and whatever was mixed into it, taken back with one Undo.
+    public mutating func logBottle(_ mixed: [UUID: Double], milliliters: Double, loop: Int, by person: String, device: String, at date: Date) {
+        var amounts = mixed
+        if milliliters > 0 { foods[Food.water.id] = .water; amounts[Food.water.id] = milliliters / FluidUnit.millilitersPerOunce }
+        logTogether(amounts, loop: loop, by: person, device: device, at: date)
+    }
+
+    public func feelings(inLoop loop: Int) -> Set<Feeling> { Set(log.notes(inLoop: loop).flatMap(\.feelings)) }
+
+    /// One tap turns a feeling on, another turns it off. Anything typed in the same note is kept.
+    public mutating func toggle(_ feeling: Feeling, inLoop loop: Int, by person: String, device: String, at date: Date) {
+        let having = log.notes(inLoop: loop).filter { $0.feelings.contains(feeling) }
+        if having.isEmpty { log.addNote("", feelings: [feeling], loop: loop, by: person, device: device, at: date) }
+        for note in having {
+            log.deleteNote(note.id, device: device)
+            log.addNote(note.text, feelings: note.feelings.filter { $0 != feeling }, loop: loop, by: note.by, device: device, at: note.at)
+        }
     }
 
     /// The food with this name, or a new one whose nutrition can be filled in later.

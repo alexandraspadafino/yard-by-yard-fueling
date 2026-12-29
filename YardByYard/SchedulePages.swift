@@ -1,11 +1,10 @@
 import SwiftUI
 import YardCore
 
-/// Which plan page is open over the questions.
+/// Which plan page is open over the questions. A new one comes with the food it's for.
 enum PlanPage {
-    case caffeine(CaffeinePick?)
-    /// kind limits the foods to one category, such as carb powder. nil lists them all.
-    case schedule(ScheduledItem?, kind: SupplementKind? = nil)
+    case caffeine(CaffeinePick?, food: UUID)
+    case schedule(ScheduledItem?, food: UUID)
 }
 
 private let raceClock: Calendar = {
@@ -14,7 +13,7 @@ private let raceClock: Calendar = {
     return c
 }()
 
-private func short(_ n: Double) -> String { n.formatted(.number.precision(.fractionLength(0...2))) }
+func short(_ n: Double) -> String { n.formatted(.number.precision(.fractionLength(0...2))) }
 func servingsText(_ n: Double) -> String { n == 1 ? "1 serving" : "\(short(n)) servings" }
 
 extension ScheduledItem {
@@ -56,9 +55,9 @@ struct PlanRow: View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.yard(14.5, bold: true))
+                    Text(title).font(.yard(16, bold: true))
                     Text(detail).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
-                    if let problem { Text(problem).font(.yard(13, bold: true)).foregroundStyle(Color(theme.accent)) }
+                    if let problem { Text(problem).font(.yard(13, bold: true)).foregroundStyle(Color(theme.cardHighlight)) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
@@ -76,94 +75,108 @@ struct RowLine: View {
     var body: some View { Rectangle().fill(Color(theme.line)).frame(height: 1) }
 }
 
-struct CaffeineRows: View {
-    let draft: RaceDraft
-    let open: (PlanPage) -> Void
-
-    var body: some View {
-        Card {
-            let picks = draft.sortedCaffeine
-            ForEach(picks) { pick in
-                if pick.id != picks.first?.id { RowLine() }
-                if let food = draft.foods.first(where: { $0.id == pick.foodID }) {
-                    let mg = food.label[.caffeine].map { ", \(short($0 * pick.servings)) mg caffeine" } ?? ", caffeine not listed"
-                    PlanRow(title: draft.timeText(pick), detail: "\(food.name), \(servingsText(pick.servings))\(mg)",
-                            problem: draft.isTooEarly(pick) ? "This is before \(draft.section) 2. Pick a later time." : nil) { open(.caffeine(pick)) }
-                }
-            }
-        }
-    }
+extension Food {
+    /// The part of the schedule this shows under. A food with caffeine goes under caffeine. Gels and regular foods share the last one.
+    var scheduleGroup: SupplementKind { hasCaffeineDose ? .caffeine : canSuggest || kind == .gel ? .other : kind }
+}
+extension SupplementKind {
+    static let scheduleGroups: [SupplementKind] = [.caffeine, .electrolytes, .carbPowder, .other]
+    var scheduleTitle: String { self == .other ? "Other supplements, such as gels" : title }
+}
+extension RaceDraft {
+    func scheduled(in group: SupplementKind) -> [ScheduledItem] { scheduled.filter { item in foods.first { $0.id == item.foodID }?.scheduleGroup == group } }
 }
 
-struct CaffeineQuestion: View {
+/// What's planned next to the published ranges. It never blocks anything.
+struct CaffeineNote: View {
     @Environment(\.theme) private var theme
     let draft: RaceDraft
-    let open: (PlanPage) -> Void
-    let addFood: () -> Void
+    /// The dose being edited, in milligrams.
+    var dose: Double?
 
     var body: some View {
-        if !draft.caffeine.isEmpty { CaffeineRows(draft: draft, open: open) }
-        if draft.caffeineFoods.isEmpty {
-            Text("No caffeine sources yet. Add one, or tap No caffeine to go on.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-            Button("Add caffeine source", action: addFood).buttonStyle(OutlineButton())
-        } else {
-            Button("Add a time") { open(.caffeine(nil)) }.buttonStyle(OutlineButton())
+        let kg = draft.profile?.weightKg
+        // Without a weight, the amount given for an average adult.
+        let atOnce = kg.map(TypicalRange.caffeineAtOnce) ?? 200, daily = TypicalRange.caffeinePerDay
+        let biggest = dose ?? draft.caffeine.compactMap(draft.caffeine(in:)).max() ?? 0, day = draft.mostCaffeineInADay()
+        if biggest > 0 || day > 0 {
+            Card {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(dose == nil ? "Largest dose: \(short(biggest)) mg" : "This dose: \(short(biggest)) mg").font(.yard(16, bold: true))
+                    Text("Most in 24 hours: \(short(day)) mg").font(.yard(16, bold: true))
+                    if biggest > atOnce { Text("That dose is above the typical range below.").font(.yard(13)) }
+                    if day > daily { Text("The 24-hour total is above the typical range below.").font(.yard(13)) }
+                }
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+            }
         }
+        RangeNote(lines: ["Up to about \(short(atOnce)) mg at once\(kg == nil ? "" : " for your weight").", "Up to \(short(daily)) mg in 24 hours, for healthy adults who aren't pregnant."]
+                  + (draft.profile?.shouldAskDoctorAboutCaffeine == true ? ["Check with your doctor about caffeine."] : []), source: TypicalRange.caffeineSource)
     }
 }
 
+/// Everything added on the foods page that can be taken at set times, each with its schedule. Nothing is added here.
 struct ScheduleQuestion: View {
     @Environment(\.theme) private var theme
     let draft: RaceDraft
     let open: (PlanPage) -> Void
+    let goToFoods: () -> Void
 
-    private func items(_ kind: SupplementKind) -> [ScheduledItem] {
-        draft.scheduled.filter { item in draft.foods.first { $0.id == item.foodID }?.kind == kind }
-    }
+    private func isScheduled(_ food: Food) -> Bool { draft.scheduled.contains { $0.foodID == food.id } || draft.caffeine.contains { $0.foodID == food.id } }
 
     var body: some View {
-        Text("Caffeine").font(.yard(16, bold: true)).padding(.top, 4)
-        if draft.caffeine.isEmpty {
-            Text("No caffeine planned.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-        } else { CaffeineRows(draft: draft, open: open) }
-        if !draft.caffeineFoods.isEmpty { Button("Add caffeine") { open(.caffeine(nil)) }.buttonStyle(OutlineButton()) }
-        group(.carbPowder)
-        group(.electrolytes)
-    }
-
-    /// One category's scheduled items, and a button that schedules another from that category only.
-    private func group(_ kind: SupplementKind) -> some View {
-        let rows = items(kind)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(kind.title).font(.yard(16, bold: true)).padding(.top, 4)
-            if rows.isEmpty {
-                Text("None yet.").font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk))
-            } else {
-                Card {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { n, item in
-                        if n > 0 { RowLine() }
-                        if let food = draft.foods.first(where: { $0.id == item.foodID }) {
-                            PlanRow(title: food.name, detail: item.text(food: food, section: draft.section),
-                                    problem: item.amount.servings(of: food) == nil ? "The food no longer lists this amount. Tap to fix it." : nil) { open(.schedule(item)) }
+        let all = draft.foods.filter { !$0.canSuggest || $0.hasCaffeineDose || isScheduled($0) }
+        ForEach(SupplementKind.scheduleGroups, id: \.self) { group in
+            let foods = all.filter { $0.scheduleGroup == group }
+            if !foods.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(group.scheduleTitle).font(.yard(16, bold: true)).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                    Card {
+                        ForEach(foods) { food in
+                            if food.id != foods.first?.id { RowLine() }
+                            row(food)
                         }
                     }
+                    if group == .caffeine { CaffeineNote(draft: draft) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button("Add \(kind.title.lowercased())") { open(.schedule(nil, kind: kind)) }.buttonStyle(OutlineButton())
         }
-    }
-}
-
-private struct FoodTiles: View {
-    let foods: [Food]
-    @Binding var selection: UUID?
-    let detail: (Food) -> String?
-
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(foods) { food in
-                Tile(title: food.name, detail: detail(food), icon: food.canSuggest ? "fork.knife" : "clock", isOn: selection == food.id) { selection = food.id }
+        if all.isEmpty {
+            Card {
+                Text("You haven't added any supplements, so there's nothing to schedule.").font(.yard(16)).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
             }
+        }
+        Button("Add more on the foods page", action: goToFoods).buttonStyle(SecondButton())
+    }
+
+    @ViewBuilder private func row(_ food: Food) -> some View {
+        let isCaffeine = draft.caffeineFoods.contains { $0.id == food.id }
+        let picks = draft.sortedCaffeine.filter { $0.foodID == food.id }, items = draft.scheduled.filter { $0.foodID == food.id }
+        let hasAny = !picks.isEmpty || !items.isEmpty
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(food.name).font(.yard(16, bold: true))
+                Text(food.needsCaffeine ? "Caffeine not listed. Add it on the foods page, so it can be scheduled." : hasAny ? food.serving.flatMap { $0.isEmpty ? nil : $0 } ?? "1 serving" : "Not on a schedule").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
+            }
+            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
+            if food.needsCaffeine {
+                Button("Fix", action: goToFoods).buttonStyle(CardButton()).accessibilityLabel("Add the caffeine for \(food.name)")
+            } else {
+            Button(isCaffeine ? "Add a time" : hasAny ? "Add another" : "Schedule") { open(isCaffeine ? .caffeine(nil, food: food.id) : .schedule(nil, food: food.id)) }
+                .buttonStyle(CardButton()).accessibilityLabel(isCaffeine ? "Add a time for \(food.name)" : "Schedule \(food.name)")
+            }
+        }
+        .padding(.vertical, 10)
+        ForEach(picks) { pick in
+            let mg = food.label[.caffeine].map { ", \(short($0 * pick.servings)) mg caffeine" } ?? ", caffeine not listed"
+            PlanRow(title: draft.timeText(pick), detail: "\(servingsText(pick.servings))\(mg)",
+                    problem: draft.isTooEarly(pick) ? "This is before \(draft.section) 2. Pick a later time." : nil) { open(.caffeine(pick, food: food.id)) }
+        }
+        ForEach(items) { item in
+            PlanRow(title: "On a schedule", detail: item.text(food: food, section: draft.section),
+                    problem: item.amount.servings(of: food) == nil ? "The food no longer lists this amount. Tap to fix it." : nil) { open(.schedule(item, food: food.id)) }
         }
     }
 }
@@ -176,14 +189,14 @@ struct CaffeinePage: View {
     let save: (CaffeinePick) -> Void
     let delete: () -> Void
     @State private var pick: CaffeinePick
-    @State private var foodID: UUID?
     @State private var servings: Double?
+    private let foodID: UUID
 
-    init(draft: RaceDraft, pick: CaffeinePick?, back: @escaping () -> Void, save: @escaping (CaffeinePick) -> Void, delete: @escaping () -> Void) {
+    init(draft: RaceDraft, pick: CaffeinePick?, food: UUID, back: @escaping () -> Void, save: @escaping (CaffeinePick) -> Void, delete: @escaping () -> Void) {
         self.draft = draft; self.back = back; self.save = save; self.delete = delete
         isNew = pick == nil
         _pick = State(initialValue: pick ?? draft.firstCaffeinePick())
-        _foodID = State(initialValue: pick?.foodID ?? (draft.caffeineFoods.count == 1 ? draft.caffeineFoods[0].id : nil))
+        foodID = food
         _servings = State(initialValue: pick?.servings ?? 1)
     }
 
@@ -196,7 +209,15 @@ struct CaffeinePage: View {
         }
     }
 
-    private var isValid: Bool { foodID != nil && !draft.isTooEarly(pick) && (servings.map { $0 > 0 && $0 <= 20 } ?? false) }
+    private var isValid: Bool { !draft.isTooEarly(pick) && (servings.map { $0 > 0 && $0 <= 20 } ?? false) }
+
+    /// The plan as it would be with this dose saved.
+    private func trial(_ foodID: UUID, _ servings: Double) -> (draft: RaceDraft, dose: Double) {
+        var pick = pick, trial = draft
+        pick.foodID = foodID; pick.servings = servings
+        trial.caffeine = trial.caffeine.filter { $0.id != pick.id } + [pick]
+        return (trial, trial.caffeine(in: pick) ?? 0)
+    }
 
     private func dayName(_ day: Int) -> String {
         var p = pick
@@ -208,23 +229,25 @@ struct CaffeinePage: View {
     }
 
     var body: some View {
-        SetupPage(title: isNew ? "Add caffeine" : "Edit caffeine", back: back) {
+        SetupPage(title: draft.foods.first { $0.id == foodID }?.name ?? "Caffeine", message: "When do you want to take it?", back: back) {
             Field(label: "What time?") { DatePicker("What time?", selection: time, displayedComponents: .hourAndMinute).labelsHidden() }
-                .environment(\.timeZone, .gmt).environment(\.calendar, raceClock).environment(\.colorScheme, .light)
+                .environment(\.timeZone, .gmt).environment(\.calendar, raceClock)
             Field(label: "What day?") {
                 Picker("What day?", selection: $pick.day) {
-                    ForEach(0..<max(7, pick.day + 1), id: \.self) { Text(dayName($0)).tag($0) }
+                    ForEach(0...max(draft.lastDay(), pick.day), id: \.self) { Text(dayName($0)).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.menu)
             }
-            if draft.isTooEarly(pick) { Text("Nothing is planned before \(draft.section) 2. Pick a later time or day.").font(.yard(13.5, bold: true)) }
-            Text("What").font(.yard(14.5, bold: true))
-            FoodTiles(foods: draft.caffeineFoods, selection: $foodID) { $0.label[.caffeine].map { "\(short($0)) mg each" } }
+            if draft.isTooEarly(pick) { Text("Nothing is planned before \(draft.section) 2. Pick a later time or day.").font(.yard(13, bold: true)) }
             StepField(label: "How many servings", step: 1, least: 1, value: $servings)
-            if !isNew { Button("Delete this time", action: delete).buttonStyle(OutlineButton()) }
+            if let servings, servings > 0 {
+                let trial = trial(foodID, servings)
+                CaffeineNote(draft: trial.draft, dose: trial.dose)
+            }
+            if !isNew { Button("Delete this time", action: delete).buttonStyle(SecondButton()) }
         } footer: {
             Button("Save") {
-                guard let foodID, let servings else { return }
+                guard let servings else { return }
                 pick.foodID = foodID; pick.servings = servings
                 save(pick)
             }
@@ -241,24 +264,20 @@ struct SchedulePage: View {
     let back: () -> Void
     let save: (ScheduledItem) -> Void
     let delete: () -> Void
-    let addFood: () -> Void
-    /// Set when opened from a category, so only that category's foods are listed.
-    private let kind: SupplementKind?
-    @State private var foodID: UUID?
+    private let foodID: UUID
     @State private var byServing = true
     @State private var nutrient = Nutrient.sodium
-    @State private var amount: Double?
+    @State private var amount: Double? = 1
     @State private var often = Often.loops
-    @State private var every: Double?
+    @State private var every: Double? = 1
     @State private var first: Double? = 2
     @State private var only = ""
     @State private var place = ScheduledItem.Place.atStop
 
-    init(draft: RaceDraft, item: ScheduledItem?, kind: SupplementKind? = nil, back: @escaping () -> Void, save: @escaping (ScheduledItem) -> Void,
-         delete: @escaping () -> Void, addFood: @escaping () -> Void) {
-        self.draft = draft; original = item; self.kind = kind; self.back = back; self.save = save; self.delete = delete; self.addFood = addFood
+    init(draft: RaceDraft, item: ScheduledItem?, food: UUID, back: @escaping () -> Void, save: @escaping (ScheduledItem) -> Void,
+         delete: @escaping () -> Void) {
+        self.draft = draft; original = item; foodID = food; self.back = back; self.save = save; self.delete = delete
         guard let item else { return }
-        _foodID = State(initialValue: item.foodID)
         _place = State(initialValue: item.place)
         switch item.amount {
         case .servings(let n): _amount = State(initialValue: n)
@@ -273,11 +292,6 @@ struct SchedulePage: View {
     }
 
     private var section: String { draft.section }
-    /// Pills, powders and water first.
-    private var foods: [Food] {
-        if let kind { return draft.foods.filter { !$0.canSuggest && $0.kind == kind } }
-        return draft.foods.filter { !$0.canSuggest } + draft.foods.filter(\.canSuggest)
-    }
     private var food: Food? { draft.foods.first { $0.id == foodID } }
     private var nutrients: [Nutrient] { Nutrient.formOrder.filter { (food?.label[$0] ?? 0) > 0 } }
 
@@ -300,22 +314,18 @@ struct SchedulePage: View {
     }
 
     var body: some View {
-        SetupPage(title: original == nil ? "Set a schedule" : "Edit schedule", back: back) {
-            heading("What")
-            FoodTiles(foods: foods, selection: $foodID) { $0.serving.flatMap { $0.isEmpty ? nil : $0 } }
-            Button(kind.map { "Add \($0.title.lowercased())" } ?? "Add a food", action: addFood).buttonStyle(OutlineButton())
+        SetupPage(title: food?.name ?? "Schedule", message: "How do you want to take it?", back: back) {
             if food != nil {
                 heading("How much each time")
                 if !nutrients.isEmpty {
                     Segments(options: [("By serving", true), ("By amount", false)], selection: $byServing)
                 }
                 if byServing || nutrients.isEmpty {
-                    StepField(label: "Servings", step: 1, value: $amount)
+                    StepField(label: food?.serving.flatMap { $0.isEmpty ? nil : "Servings (1 is \($0))" } ?? "Servings", step: 1, value: $amount)
                 } else {
                     Field(label: "Of what") {
                         Picker("Of what", selection: $nutrient) { ForEach(nutrients, id: \.self) { Text($0.title).tag($0) } }.labelsHidden().pickerStyle(.menu)
                     }
-                    .environment(\.colorScheme, .light)
                     StepField(label: nutrient.unit.isEmpty ? nutrient.title : "\(nutrient.title), \(nutrient.unit)", step: nutrient == .carbs ? 5 : 50, value: $amount)
                     if let food, let n = chosenAmount?.servings(of: food) { muted("That's \(servingsText(n)).") }
                 }
@@ -336,18 +346,18 @@ struct SchedulePage: View {
                 }
                 heading("Where")
                 Segments(options: [("At the stop", .atStop), ("Carried", .carried)], selection: $place)
-                if let item, let food { Text(item.text(food: food, section: section)).font(.yard(14.5, bold: true)).padding(.top, 4) }
+                if let item, let food { Text(item.text(food: food, section: section)).font(.yard(16, bold: true)).padding(.top, 4) }
             }
-            if original != nil { Button("Delete from schedule", action: delete).buttonStyle(OutlineButton()) }
+            if original != nil { Button("Delete from schedule", action: delete).buttonStyle(SecondButton()) }
         } footer: {
             Button("Save") { if let item { save(item) } }.buttonStyle(MainButton()).disabled(item == nil)
         }
-        .onChange(of: foodID) { if !nutrients.contains(nutrient) { nutrient = nutrients.first ?? .sodium; byServing = byServing || nutrients.isEmpty } }
-        .onChange(of: byServing) { amount = nil }
+        .onAppear { if !nutrients.contains(nutrient) { nutrient = nutrients.first ?? .sodium } }
+        .onChange(of: byServing) { amount = byServing ? 1 : nil }
         .onChange(of: nutrient) { if !byServing { amount = nil } }
     }
 
     private func heading(_ text: String) -> some View { Text(text).font(.yard(16, bold: true)).padding(.top, 4) }
-    private func muted(_ text: String) -> some View { Text(text).font(.yard(13.5)).foregroundStyle(Color(theme.mutedInk)) }
-    private func warning(_ text: String) -> some View { Text(text).font(.yard(13.5, bold: true)) }
+    private func muted(_ text: String) -> some View { Text(text).font(.yard(13)).foregroundStyle(Color(theme.mutedInk)) }
+    private func warning(_ text: String) -> some View { Text(text).font(.yard(13, bold: true)) }
 }

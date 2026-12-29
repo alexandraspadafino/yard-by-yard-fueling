@@ -52,9 +52,16 @@ public struct RaceBook: Codable, Equatable, Identifiable, Sendable {
 
     // MARK: The plan for a loop
 
-    public func due(inLoop loop: Int) -> [DueItem] {
+    public func due(inLoop loop: Int) -> [DueItem] { due(inLoop: loop, window: window(forLoop: loop)) }
+
+    /// For looking at the plan before the race. When loops have no fixed length, the athlete's usual loop time stands in for it.
+    public func planned(inLoop loop: Int, usualLength: TimeInterval?) -> [DueItem] {
+        let length = race.fixedSection ?? usualLength
+        return due(inLoop: loop, window: length.map { Double(loop - 1) * $0 ..< Double(loop) * $0 })
+    }
+
+    private func due(inLoop loop: Int, window: Range<TimeInterval>?) -> [DueItem] {
         guard loop >= 2 else { return [] }
-        let window = window(forLoop: loop)
         var items: [DueItem] = []
         for item in plan.scheduled {
             let times = Self.times(item.frequency, loop: loop, window: window)
@@ -97,13 +104,28 @@ public struct RaceBook: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// Carb powder and electrolytes from the schedule, for the crew to put in this loop's bottle.
+    public func dueInBottle(inLoop loop: Int) -> [DueItem] { stillDue(inLoop: loop).filter { !$0.isCaffeine && foods[$0.foodID]?.goesInBottle == true } }
+    /// Everything else on the schedule, such as caffeine and pills.
+    public func dueToCarry(inLoop loop: Int) -> [DueItem] { stillDue(inLoop: loop).filter { $0.isCaffeine || foods[$0.foodID]?.goesInBottle != true } }
+    /// Nothing from the schedule goes in this loop's bottle, and nothing has gone in already.
+    public func hasPlainBottle(inLoop loop: Int) -> Bool {
+        dueInBottle(inLoop: loop).isEmpty && !amounts(log.entries(inLoop: loop)).contains { $0.value > 0 && foods[$0.key]?.goesInBottle == true }
+    }
+    /// Water goes out on every loop from loop 2. True until a bottle's worth is logged.
+    public func needsBottle(inLoop loop: Int) -> Bool {
+        guard loop >= 2 else { return false }
+        let ounces = amounts(log.entries(inLoop: loop))[Food.water.id] ?? 0
+        return ounces * FluidUnit.millilitersPerOunce < (plan.bottle ?? 1) - 0.5
+    }
+
     // MARK: Suggestions
 
-    /// Logged so far, plus what is still to come from the schedule.
+    /// Logged so far, plus what is still to come from the schedule. Carb powder's carbs aren't in it, so food alone has to reach the carb goal.
     public func covered(inLoop loop: Int) -> Nutrients {
         stillDue(inLoop: loop).reduce(log.total(inLoop: loop, foods: foods).nutrients) { sum, item in
             guard let servings = item.servings, let food = foods[item.foodID] else { return sum }
-            return sum + food.label.known * servings
+            return sum + food.towardGoals * servings
         }
     }
 

@@ -43,14 +43,16 @@ extension RaceBook {
     /// Takes in changes made to the setup answers. The log is never touched.
     public mutating func apply(_ draft: RaceDraft, phone: TimeZone = .current) {
         if race.actualStart == nil, let new = draft.race(phoneTimeZone: phone) {
-            race = Race(id: race.id, name: new.name, scheduledStart: new.scheduledStart, format: new.format, tracking: new.tracking,
+            let id = race.id
+            race = Race(id: id, name: new.name, scheduledStart: new.scheduledStart, format: new.format, tracking: new.tracking,
                         loopMeters: new.loopMeters, unit: new.unit, town: new.town, reminderAfter: new.reminderAfter)
+            (race.length, race.target, race.cutoff) = (new.length, new.target, new.cutoff)
         }
         plan = draft.plan(phone: phone)
         // A deleted food that was already eaten still counts in the totals. It's just never suggested again.
         let eaten = Set(log.entries.values.map(\.foodID))
         var kept = foods.filter { eaten.contains($0.key) }
-        for id in kept.keys { kept[id]?.canSuggest = false }
+        for (id, food) in kept where food.canSuggest { kept[id]?.canSuggest = false; kept[id]?.wasFood = true }
         foods = kept.merging(draft.foods.map { ($0.id, $0) }) { $1 }
     }
 

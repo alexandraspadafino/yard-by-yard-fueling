@@ -24,6 +24,26 @@ public struct ScannedFood: Equatable, Sendable {
     public var name: String
     public var serving: String
     public var label: NutritionLabel
+    /// Every serving size the database knows, with the one the label is for first. Empty when the weight isn't known.
+    public var sizes: [ServingSize] = []
+    /// Where the numbers come from, when it isn't the database's usual source.
+    public var source: String?
+    /// Unrounded, for working out other amounts.
+    var perGram = NutritionLabel()
+
+    /// What's in an amount by weight, such as 236 g for two bananas.
+    public func label(grams: Double) -> NutritionLabel {
+        var out = NutritionLabel()
+        for n in Nutrient.allCases { if let each = perGram[n] { out[n] = (each * grams * 10).rounded() / 10 } }
+        return out
+    }
+}
+
+/// One way to measure a food, such as "1 medium (118 g)".
+public struct ServingSize: Equatable, Hashable, Sendable {
+    public let name: String
+    /// Milliliters for a drink that's sold by volume.
+    public let grams: Double
 }
 
 public enum Barcode {
@@ -63,6 +83,31 @@ public enum OpenFoodFacts {
     /// nil when the product isn't in the database.
     public static func food(from data: Data) -> ScannedFood? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let product = json["product"] as? [String: Any] else { return nil }
+        return food(product)
+    }
+
+    /// Only the words typed are sent.
+    public static func url(search: String) -> URL? {
+        var url = URLComponents(string: "https://search.openfoodfacts.org/search")
+        url?.queryItems = [URLQueryItem(name: "q", value: search), URLQueryItem(name: "page_size", value: "15"),
+                           URLQueryItem(name: "fields", value: "code,product_name,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments")]
+        return url?.url
+    }
+
+    /// Products with at least their carbs, since the rest would have to be photographed anyway. nil when the answer can't be read.
+    public static func foods(fromSearch data: Data, words: String = "") -> [ScannedFood]? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let hits = json["hits"] as? [[String: Any]] else { return nil }
+        var seen = Set<String>()
+        return hits.compactMap(food).filter { isMatch($0.name, words) }.filter { !$0.name.isEmpty && $0.label[.carbs] != nil && seen.insert("\($0.name.lowercased())|\($0.serving)").inserted }
+    }
+
+    /// The database also returns loosely related products, so every word typed has to be in the name.
+    private static func isMatch(_ name: String, _ typed: String) -> Bool {
+        let parts = PlainFoods.words(name)
+        return PlainFoods.words(typed).allSatisfy { w in parts.contains { $0.hasPrefix(PlainFoods.stem(w)) } }
+    }
+
+    private static func food(_ product: [String: Any]) -> ScannedFood? {
         func text(_ key: String) -> String { (product[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init) }
         let facts = product["nutriments"] as? [String: Any] ?? [:]
@@ -79,11 +124,87 @@ public enum OpenFoodFacts {
         if let size, (product["serving_quantity_unit"] as? String)?.lowercased() == "ml", Nutrient.fluids.isPlausible(size) { label[.fluids] = size }
 
         var name = text("product_name")
-        let brand = text("brands").split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        // Text in one answer, a list like ["xx:Kirkland"] in the other.
+        let brands = (product["brands"] as? [String])?.first.map { $0.replacingOccurrences(of: "^[a-z]{2}:", with: "", options: .regularExpression) } ?? text("brands")
+        let brand = brands.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         if !brand.isEmpty, name.range(of: brand, options: [.caseInsensitive, .diacriticInsensitive]) == nil { name = "\(brand) \(name)" }
         name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty || label != NutritionLabel() else { return nil }
-        return ScannedFood(name: name, serving: text("serving_size"), label: label)
+        var food = ScannedFood(name: name, serving: text("serving_size"), label: label)
+        if let size, size > 0, label != NutritionLabel() {
+            food.sizes = [ServingSize(name: food.serving.isEmpty ? "1 serving (\(size.formatted()) g)" : food.serving, grams: size)]
+            for n in Nutrient.allCases { food.perGram[n] = label[n].map { $0 / size } }
+        }
+        return food
+    }
+}
+
+/// Plain foods, such as bananas, from the U.S. Department of Agriculture. The list is part of the app, so it works without signal.
+public struct PlainFoods: Sendable {
+    private struct Entry: Sendable {
+        let food: ScannedFood
+        let words: [String]
+        /// Stems of the words, without the category some names begin with, such as "Snacks, ".
+        let stems: [String]
+        /// Other names people type, such as "coke" for cola.
+        let others: [String]
+        let isEveryday: Bool
+        let isRaw: Bool
+    }
+    private let entries: [Entry]
+    private static let categories: Set = ["snacks", "beverages", "soup", "candies", "cookies", "fast foods", "restaurant", "cereals", "cereals ready-to-eat", "nuts"]
+
+    /// Each row is the name, its serving sizes with their grams, then carbs, sodium, caffeine, calories, potassium and magnesium in 100 g.
+    /// null is not listed. Everyday foods come with one more item, the other words people type for them, and sometimes a last one, where the numbers are from.
+    public init?(_ data: Data) {
+        guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return nil }
+        entries = rows.compactMap { row in
+            guard row.count >= 8, let name = row[0] as? String, let listed = row[1] as? [[Any]] else { return nil }
+            var sizes = listed.compactMap { s in (s.first as? String).flatMap { text in (s.last as? NSNumber).map { ServingSize(name: text, grams: $0.doubleValue) } } }
+            if sizes.isEmpty { sizes = [ServingSize(name: "100 g", grams: 100)] }
+            var food = ScannedFood(name: name, serving: sizes[0].name, label: NutritionLabel(), sizes: sizes)
+            for (n, value) in zip([Nutrient.carbs, .sodium, .caffeine, .calories, .potassium, .magnesium], row[2..<8]) { food.perGram[n] = (value as? NSNumber).map { $0.doubleValue / 100 } }
+            food.label = food.label(grams: sizes[0].grams)
+            if row.count > 9 { food.source = row[9] as? String }
+            var parts = name.lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            let isRaw = parts.dropFirst().first == "raw"
+            if parts.count > 1, Self.categories.contains(parts[0]) { parts.removeFirst() }
+            let words = Self.words(parts.joined(separator: " "))
+            return Entry(food: food, words: Self.words(name), stems: words.map(Self.stem), others: Self.words(row.count > 8 ? row[8] as? String ?? "" : ""), isEveryday: row.count > 8, isRaw: isRaw)
+        }
+    }
+
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "&", with: "").replacingOccurrences(of: "'", with: "")
+            .split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+    /// "berries" and "berry", "potatoes" and "potato", and "gels" and "gel" are the same word here.
+    static func stem(_ w: String) -> String {
+        if w.count > 4, w.hasSuffix("ies") { return w.dropLast(3) + "y" }
+        if w.count > 4, w.hasSuffix("oes") { return String(w.dropLast(2)) }
+        return w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") ? String(w.dropLast()) : w
+    }
+
+    /// Foods with a word starting like each one typed, so "ban" finds bananas. Everyday foods come first, then the closest names.
+    public func matching(_ typed: String, most: Int = 7) -> [ScannedFood] {
+        let wanted = Self.words(typed)
+        guard !wanted.isEmpty else { return [] }
+        return entries.enumerated().compactMap { index, e -> (Double, ScannedFood)? in
+            // Everyday foods are listed with the most used first. Where the word sits in the name matters less for them.
+            var score = e.isEveryday ? Double(index) / 5 - 40 : Double(e.food.name.count) / 2 - (e.isRaw ? 10 : 0)
+            let late = e.isEveryday ? 2.0 : 12
+            for w in wanted {
+                let stem = Self.stem(w)
+                if let place = e.stems.firstIndex(of: stem) { score += Double(place) * late }
+                else if let place = e.stems.firstIndex(where: { $0.hasPrefix(w) || $0.hasPrefix(stem) }) { score += Double(place) * late + 25 }
+                else if e.others.contains(where: { $0.hasPrefix(stem) }) { score += 12 }
+                // The category still counts, so "snack" and "soup" find something.
+                else if e.words.contains(where: { $0.hasPrefix(stem) }) { score += 60 }
+                else { return nil }
+            }
+            return (score, e.food)
+        }
+        .sorted { $0.0 < $1.0 }.prefix(most).map(\.1)
     }
 }
 

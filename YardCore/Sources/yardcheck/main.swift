@@ -129,7 +129,11 @@ print("       30 foods took \(String(format: "%.2f", took)) seconds in a debug b
 var scanned = Food(name: "Scanned gel", label: listed(carbs: 25, sodium: 100)); scanned.label[.caffeine] = nil
 var caffeinated = scanned; caffeinated.label[.caffeine] = 80
 var caffeineSupplement = caffeinated; caffeineSupplement.canSuggest = false
-check("a caffeine supplement is never suggested, but a caffeinated drink is", Suggester.suggest(foods: [caffeineSupplement], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty && !Suggester.suggest(foods: [caffeinated], goal: LoopGoal(carbs: 25, sodium: 100), covered: Nutrients()).isEmpty)
+let small = LoopGoal(carbs: 25, sodium: 100)
+func isOffered(_ caffeine: Double?, _ name: String = "Bar") -> Bool { !Suggester.suggest(foods: [{ var f = Food(name: name, label: listed(carbs: 25, sodium: 100)); f.label[.caffeine] = caffeine; return f }()], goal: small, covered: Nutrients()).isEmpty }
+check("anything with a real dose of caffeine is never suggested, food or supplement", Suggester.suggest(foods: [caffeineSupplement, caffeinated], goal: small, covered: Nutrients()).isEmpty && !isOffered(34) && !isOffered(10))
+check("a trace of caffeine is fine, and so is a food that doesn't list any", isOffered(0) && isOffered(9) && isOffered(nil) && !isOffered(nil, "Cola"))
+check("a food with caffeine can be given caffeine times", { var d = RaceDraft(start: DateComponents(year: 2027, month: 3, day: 13, hour: 7)); d.foods = [caffeinated, Food(name: "Bar", label: listed(carbs: 25, caffeine: 5))]; return d.caffeineFoods.map(\.id) == [caffeinated.id] }())
 var withScan = RaceLog(); withScan.log(scanned.id, loop: 2, by: "Sam", device: "sam", at: t0)
 let scanTotal = withScan.total(inLoop: 2, foods: [scanned.id: scanned])
 check("its total says only caffeine is missing", scanTotal.missing == [.caffeine: [scanned.id]] && scanTotal.nutrients.carbs == 25)
@@ -156,9 +160,9 @@ check("caffeine comes up only in the loop with its clock time", servings(yard, c
 check("the race needs goals before it can start", plan.isReady && !FuelingPlan().isReady && !FuelingPlan(targets: [LoopTarget(startingLoop: 3, goal: goal)]).isReady)
 
 yard.log.athleteIsIn(from: 1, at: t0 + 3000, device: "sam")
-check("food due later in the loop is counted before suggesting", yard.covered(inLoop: 2).carbs == 25 && yard.covered(inLoop: 2).sodium == 400)
+check("a scheduled pill's sodium is counted before suggesting, and carb powder's carbs never are", yard.covered(inLoop: 2).carbs == 0 && yard.covered(inLoop: 2).sodium == 400)
 let firstIdea = yard.suggestions(forLoop: 2).first
-check("suggestions fill only the rest of the goal", firstIdea.map { abs($0.adds.carbs - 50) <= 10 } == true)
+check("food alone fills the whole carb goal, with powder on the schedule", firstIdea.map { abs($0.adds.carbs - 75) <= 10 } == true)
 yard.log.log(pill.id, amount: 2, loop: 2, by: "Sam", device: "sam", at: t0 + 3010)
 check("logging a scheduled item doesn't count it twice", yard.covered(inLoop: 2).sodium == 400 && yard.stillDue(inLoop: 2).map(\.foodID) == [powder.id])
 for (id, n) in firstIdea?.servings ?? [:] { yard.log.log(id, amount: Double(n), loop: 2, by: "Sam", device: "sam", at: t0 + 3020) }
@@ -197,7 +201,7 @@ for half in [90.0, 200, 322, 450, 600] {
     for m in stride(from: -720.0, through: 720, by: 1) {
         let t = Theme(SunClock(minutes: m, halfDay: half))
         worstText = min(worstText, t.ink.contrast(with: t.background), t.mutedInk.contrast(with: t.background), t.cardInk.contrast(with: t.card), t.cardMutedInk.contrast(with: t.card))
-        worstButton = min(worstButton, t.onButton.contrast(with: t.button), t.onAccent.contrast(with: t.accent))
+        worstButton = min(worstButton, t.onButton.contrast(with: t.button), t.onAccent.contrast(with: t.accent), t.onChosen.contrast(with: t.chosen), t.onChoice.contrast(with: t.choice))
         worstBar = min(worstBar, t.bar.contrast(with: t.card))
         if let last, half >= 200, half <= 600 {
             for (a, b) in zip(last.colors, t.colors) { biggestStep = max(biggestStep, abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b)) }
@@ -219,7 +223,7 @@ let eastern = TimeZone(identifier: "America/New_York")!
 check("start time uses the race town's time zone, not the phone's", draft.race(phoneTimeZone: eastern)?.scheduledStart == iso.date(from: "2027-02-20T14:00:00Z"))
 draft.use(.kilometers); let km = draft.loopDistance; draft.use(.miles)
 check("a backyard loop is 4.17 miles or 6.71 km", km == 6.71 && draft.loopDistance == 4.17 && draft.race()?.name == "Pine Hollow Backyard")
-draft.choose(.distance); draft.raceDistance = 100
+draft.choose(.distance); draft.tracking = .loop; draft.raceDistance = 100
 check("a distance race can have no loops", draft.isAnswered(3) && draft.race()?.loopMeters == nil && draft.race()?.format == .distance(meters: 160934.4))
 check("answers save and load unchanged", try JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(draft)) == draft)
 
@@ -282,6 +286,7 @@ check("a carb powder added under another category moves to carb powder, and a ge
 check("supplements are grouped by kind, guessed from the label when not chosen", Food(name: "Cola", label: listed(caffeine: 80)).kind == .caffeine && Food(name: "Powder", label: listed(carbs: 25), canSuggest: false).kind == .carbPowder && Food(name: "Salt", label: listed(sodium: 300), canSuggest: false).kind == .electrolytes && { var gel = Food(name: "Gel", label: listed(carbs: 25), canSuggest: false); gel.supplementKind = .gel; return gel }().kind == .gel)
 let nauseaPick = Suggester.suggest(foods: all, goal: LoopGoal(carbs: 75, sodium: 500), covered: Nutrients(), prefers: [.nausea])
 check("when nauseous, suggestions are one or two small items", !nauseaPick.isEmpty && nauseaPick.allSatisfy { $0.servings.values.reduce(0, +) <= 2 })
+check("when those fall short of the goal, they are never labeled as reaching it", nauseaPick.allSatisfy { !$0.meetsGoals && $0.adds.carbs < 65 })
 let saltGoal = LoopGoal(carbs: 75, sodium: 500)
 let plainTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients()).first, saltyTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients(), prefers: [.salty]).first
 func saltPerGram(_ x: Suggestion?) -> Double { guard let x, x.adds.carbs > 0 else { return 0 }; return x.adds.sodium / x.adds.carbs }
@@ -308,7 +313,7 @@ check("the time picker starts at loop 2", opening.day == 0 && opening.hour == 8 
 full.scheduled = [ScheduledItem(foodID: powder.id, amount: .servings(1), frequency: .everyLoops(2, startingLoop: 2), place: .carried)]
 let fullBook = full.book(phone: eastern)!
 check("caffeine lands on the right loop, and only there", (1...40).filter { l in fullBook.due(inLoop: l).contains(where: \.isCaffeine) } == [22])
-check("ideas in setup count the schedule", fullBook.covered(inLoop: 2).carbs == 25 && fullBook.covered(inLoop: 3).carbs == 0)
+check("ideas in setup leave the powder out too", fullBook.due(inLoop: 2).count == 1 && fullBook.covered(inLoop: 2).carbs == 0 && fullBook.covered(inLoop: 3).carbs == 0)
 check("the whole setup saves and loads unchanged", try full.isAnswered(8) && JSONDecoder().decode(RaceDraft.self, from: JSONEncoder().encode(full)) == full)
 var moved = full; moved.start.hour = 9; moved.caffeine = [pick(0, 8, 30)]
 check("a caffeine time is flagged if the start moves past it", !moved.isAnswered(7) && !moved.isAnswered(8))
@@ -327,7 +332,7 @@ var changed = full; changed.removeFood(gel.id); changed.name = "New name"; chang
 let beforeChange = day
 day.apply(changed, phone: eastern)
 check("changing the plan mid-race keeps the log, start and eaten food", day.log == beforeChange.log && day.race == beforeChange.race && day.plan.goal(forLoop: 2)?.carbs == 60
-    && day.log.total(inLoop: 2, foods: day.foods).nutrients.carbs == 24 && day.foods[gel.id]?.canSuggest == false)
+    && day.log.total(inLoop: 2, foods: day.foods).nutrients.carbs == 24 && day.foods[gel.id]?.canSuggest == false && day.bottleCarbs(inLoop: 2) == 0)
 var waiting = fullBook; waiting.apply(changed, phone: eastern)
 check("before the start, race details can change too", waiting.race.name == "New name" && waiting.id == fullBook.id)
 check("nudging an amount never reaches 0", Amount.servings(1).nudged(-1) == .servings(1) && Amount.servings(2).nudged(-1) == .servings(1) && Amount.nutrient(.sodium, 400).nudged(1) == .nutrient(.sodium, 450) && Amount.servings(0.5).nudged(-1) == .servings(0.5))
@@ -343,7 +348,7 @@ stopBook.logTogether(dueNow, loop: 2, by: "Sam", device: "sam", at: t0 + 3005)
 check("logging scheduled items keeps the same suggestion", stopBook.stillDue(inLoop: 2).isEmpty && !stopBook.hasLoggedFood(inLoop: 2) && stopBook.suggestions(forLoop: 2).first == idea)
 stopBook.logTogether(idea.servings.mapValues(Double.init), loop: 2, by: "Sam", device: "sam", at: t0 + 3010)
 let loopTwo = stopBook.log.total(inLoop: 2, foods: stopBook.foods).nutrients
-check("suggestion plus schedule lands on the carb goal", stopBook.hasLoggedFood(inLoop: 2) && abs(loopTwo.carbs - 75) <= 10)
+check("the powder is logged on its own, and the food lands on the carb goal", stopBook.bottleCarbs(inLoop: 2) == 25 && stopBook.hasLoggedFood(inLoop: 2) && abs(loopTwo.carbs - 75) <= 10)
 stopBook.undoLast(inLoop: 2, device: "sam")
 check("one Undo takes back the whole suggestion and nothing else", stopBook.amounts(stopBook.log.entries(inLoop: 2)) == dueNow && !stopBook.hasLoggedFood(inLoop: 2))
 stopBook.undoLast(inLoop: 2, device: "sam")
@@ -434,6 +439,151 @@ check("the app is purple at midnight and golden at noon", look("2026-12-25T05:14
 check("7 PM is night in December but still light in June", look("2026-12-26T00:00:00Z", "America/New_York").isDark && !look("2026-06-25T23:00:00Z", "America/New_York").isDark)
 check("the same moment looks different across time zones", look("2026-12-25T17:00:00Z", "Asia/Tokyo").isDark && !look("2026-12-25T17:00:00Z", "America/Los_Angeles").isDark)
 check("summer evenings are light in Sydney in December", !look("2026-12-25T08:00:00Z", "Australia/Sydney").isDark)
+
+// Changes from the December 28, 2026 screen review.
+var alex = AthleteProfile()
+check("a new profile needs the first page and an allergy answer", !alex.isAnswered(1) && !alex.isAnswered(2) && alex.isAnswered(3) && alex.isAnswered(4) && alex.isAnswered(5))
+alex.name = " Alex "; alex.weight = 150
+check("date of birth is required", !alex.isAnswered(1))
+alex.birthday = Date(timeIntervalSince1970: 0)
+check("name, date of birth and weight are enough for the first page", alex.isAnswered(1) && { var p = alex; p.weightKg = nil; return !p.isAnswered(1) }())
+check("weight is kept in kilograms and shown in pounds", abs(alex.weightKg! - 68.04) < 0.01 && alex.weight == 150 && alex.cleanName == "Alex")
+check("a skipped allergy question never reads as None", alex.skipped.contains { $0.title == "Allergies: not answered" })
+alex.allergies = []
+check("None is an answer", alex.isAnswered(2) && !alex.skipped.contains { $0.title.hasPrefix("Allergies") })
+check("a condition brings up the doctor reminder, None doesn't", { var p = alex; p.conditions = []; let quiet = !p.shouldAskDoctorAboutCaffeine; p.conditions = ["High blood pressure"]; return quiet && p.shouldAskDoctorAboutCaffeine }())
+check("allergies match whole words in food names", AllergyCheck.matches("Peanut butter pretzels", allergies: ["Peanuts", "Wheat or gluten", "Fish"]) == ["Peanuts", "Wheat or gluten"]
+    && AllergyCheck.matches("Walnuts", allergies: ["Tree nuts"]) == ["Tree nuts"] && AllergyCheck.matches("Minute rice", allergies: ["Tree nuts"]).isEmpty)
+check("an allergy typed by the athlete matches too", AllergyCheck.matches("Kiwi strawberry chews", allergies: ["Strawberries", "kiwi"]) == ["kiwi"] && AllergyCheck.matches("Red dye 40 candy", allergies: ["red dye"]) == ["red dye"])
+check("caffeine at once follows weight, up to the daily amount", TypicalRange.caffeineAtOnce(kg: 70) == 210 && TypicalRange.caffeineAtOnce(kg: 200) == 400)
+
+FluidUnit.current = .ounces
+check("fluids show in ounces or milliliters", Nutrient.fluids.text(FluidUnit.millilitersPerOunce * 8, mayBeMore: false) == "8 oz" && { FluidUnit.current = .milliliters; defer { FluidUnit.current = .ounces }; return Nutrient.fluids.text(250, mayBeMore: false) == "250 mL" }())
+
+var stop = RaceBook(race: Race(name: "Yard", scheduledStart: t0, format: .backyard, tracking: .loop), foods: all, plan: plan)
+stop.start(at: t0)
+stop.log.athleteIsIn(from: 1, at: t0 + 3000, device: "d")
+stop.logWater(milliliters: FluidUnit.millilitersPerOunce * 8, loop: 2, by: "A", device: "d", at: t0 + 3010)
+check("water counts as fluids and nothing else", abs(stop.log.total(inLoop: 2, foods: stop.foods).nutrients.fluids - 236.6) < 0.1 && stop.log.total(inLoop: 2, foods: stop.foods).missing.isEmpty)
+check("water alone doesn't end the food suggestion", !stop.hasLoggedFood(inLoop: 2) && !stop.suggestions(forLoop: 2).isEmpty)
+check("water reads as an amount", stop.names([Food.water.id: 8]) == "8\u{a0}oz\u{a0}water")
+stop.toggle(.nausea, inLoop: 2, by: "A", device: "d", at: t0 + 3020)
+stop.toggle(.hot, inLoop: 2, by: "A", device: "d", at: t0 + 3021)
+check("feelings turn on with one tap", stop.feelings(inLoop: 2) == [.nausea, .hot])
+stop.log.addNote("wants salty", feelings: [.cold], loop: 2, by: "A", device: "d", at: t0 + 3022)
+stop.toggle(.nausea, inLoop: 2, by: "A", device: "d", at: t0 + 3030); stop.toggle(.cold, inLoop: 2, by: "A", device: "d", at: t0 + 3031)
+check("and off with another, keeping what was typed", stop.feelings(inLoop: 2) == [.hot] && stop.log.notes(inLoop: 2).contains { $0.text == "wants salty" })
+stop.log.setPeed(true, inLoop: 2, device: "d", at: t0 + 3040)
+check("the bathroom answer is kept, and can be taken back", stop.log.peed(inLoop: 2) == true && { var s = stop.log; s.setPeed(nil, inLoop: 2, device: "d", at: t0 + 3050); return s.peed(inLoop: 2) == nil }())
+var mine = stop.log, theirs = stop.log
+mine.setPeed(false, inLoop: 2, device: "a", at: t0 + 3060); theirs.setPeed(true, inLoop: 3, device: "b", at: t0 + 3061)
+let mineFirst = { var m = mine; m.merge(theirs); return m }(), theirsFirst = { var m = theirs; m.merge(mine); return m }()
+check("bathroom answers from two phones agree", mineFirst == theirsFirst && mineFirst.peed(inLoop: 2) == false && mineFirst.peed(inLoop: 3) == true)
+check("the new entries save and load unchanged", try JSONDecoder().decode(RaceBook.self, from: JSONEncoder().encode(stop)) == stop)
+
+check("a backyard loop closes on the hour, and not on a break", stop.loopCloses(at: t0 + 3100) == nil && stop.loopCloses(at: t0 + 3700) == t0 + 7200)
+check("the phone buzzes 10 minutes before the loop closes", stop.closingAlert(after: t0 + 3700) == t0 + 6600 && stop.closingAlert(after: t0 + 6700) == nil)
+check("other races have no closing time", { var hill = RaceBook(race: Race(name: "Hill", scheduledStart: t0, format: .distance(meters: 80000), tracking: .loop)); hill.start(at: t0); return hill.loopCloses(at: t0 + 60) == nil && hill.closingAlert(after: t0 + 60) == nil }())
+check("the summary counts loops that reached the carb goal", { var f = stop; f.logTogether([gel.id: 3], loop: 2, by: "A", device: "d", at: t0 + 3070); f.log.athleteIsIn(from: 2, at: t0 + 6500, device: "d"); let r = f.carbGoalsMet(at: t0 + 6600); return r?.met == 1 && r?.of == 2 }())
+
+var setup = RaceDraft(start: DateComponents(year: 2027, month: 3, day: 6, hour: 7, minute: 0))
+setup.name = "Yard"; setup.choose(.backyard)
+check("a backyard skips tracking and reminds after 45 minutes", setup.questions == [1, 3, 5, 6, 8] && setup.tracking == .loop && setup.reminderAfter == 2700 && setup.isAnswered(3))
+setup.choose(.fixedTime); setup.loopDistance = 2
+check("a fixed-time race needs its length", !setup.isAnswered(3) && { var s = setup; s.raceHours = 24; return s.isAnswered(3) && s.race() == nil }())
+setup.raceHours = 24; setup.suggestTracking()
+check("tracking is suggested by loop when there are loops, or by aid station", setup.tracking == .loop && setup.reminderAfter == 3600 && { var s = setup; s.choose(.distance); s.loopDistance = nil; s.suggestTracking(); return s.tracking == .aidStation }())
+check("the race keeps its length, target and cut-off", setup.race()?.length == 86400 && { var s = setup; s.choose(.distance); s.tracking = .aidStation; s.raceDistance = 50; s.targetHours = 11; s.cutoffHours = 14; let r = s.race(); return r?.target == 39600 && r?.cutoff == 50400 && r?.length == nil }())
+check("answers saved by the older version open on the right question", { var s = setup; s.step = 2; let merged = s.question == 1; s.step = 7; return merged && s.question == 8 && s.question(after: 1) == 3 && s.question(after: 8) == RaceDraft.review && s.question(before: 5) == 4 }())
+check("caffeine days cover only the race", setup.lastDay() == 1 && { var s = setup; s.choose(.distance); s.raceDistance = 31; return s.lastDay() == 0 }())
+setup.loopMinutes = 90
+check("goals by the hour use the usual loop time", setup.sectionHours == 1.5 && setup.needsLoopTime)
+var brew = Food(name: "Pill", label: listed(caffeine: 200), canSuggest: false); brew.supplementKind = .caffeine
+setup.foods = [brew, gel]; setup.carbGoal = 60; setup.sodiumGoal = 400; setup.fluidGoal = 500
+setup.caffeine = [CaffeinePick(day: 0, hour: 20, minute: 0, foodID: brew.id, servings: 1), CaffeinePick(day: 1, hour: 2, minute: 0, foodID: brew.id, servings: 1.5)]
+check("caffeine adds up over any 24 hours", setup.mostCaffeineInADay() == 500 && setup.caffeine(in: setup.caffeine[1]) == 300)
+check("a fluid goal reaches the race plan", setup.plan().goal(forLoop: 2)?.fluids == 500 && setup.isAnswered(6) && { var s = setup; s.fluidGoal = 0; return !s.isAnswered(6) }())
+check("the preview places clock items using the usual loop time", { guard let b = setup.book() else { return false }; return (2...12).contains { b.planned(inLoop: $0, usualLength: 5400).contains { $0.isCaffeine } } && !(2...12).contains { b.planned(inLoop: $0, usualLength: nil).contains { $0.isCaffeine } } }())
+check("typed foods need nutrition, and foods without sodium do too", Food(name: "Quesadilla").needsNutrition && Food(name: "Old", label: NutritionLabel([.carbs: 20])).needsNutrition && !gel.needsNutrition)
+let purple = Theme.launch
+check("launch purple is readable: large white text, and small text on cards and buttons", purple.ink.contrast(with: purple.background) >= 3 && purple.cardInk.contrast(with: purple.card) >= 4.5 && purple.cardMutedInk.contrast(with: purple.card) >= 4.5
+    && purple.onButton.contrast(with: purple.button) >= 4.5 && purple.onAccent.contrast(with: purple.accent) >= 4.5 && purple.bar.contrast(with: purple.card) >= 3
+    && purple.onChoice.contrast(with: purple.choice) >= 4.5 && purple.onChosen.contrast(with: purple.chosen) >= 4.5 && purple.choice.contrast(with: purple.background) >= 3)
+let everyHour = stride(from: -720.0, through: 720, by: 5).map { Theme(SunClock(minutes: $0, halfDay: 322)) }
+check("no orange button on a purple background, at any time of day", ([purple] + everyHour.filter(\.isDark)).allSatisfy { $0.button.b > $0.button.g && $0.button.b > $0.button.r * 0.9 })
+
+var zeroCan = Food(name: "Red Bull Zero", label: NutritionLabel([.carbs: 0, .sodium: 100, .calories: 5]), canSuggest: false); zeroCan.supplementKind = .caffeine
+check("a caffeine source without its caffeine is flagged, and stays under caffeine", zeroCan.needsCaffeine && zeroCan.needsNutrition && zeroCan.kind == .caffeine && { var f = zeroCan; f.label[.caffeine] = 80; return !f.needsNutrition && f.kind == .caffeine }())
+check("drinks that usually have caffeine are asked about, and other foods aren't", Food(name: "Diet Coke", label: listed(carbs: 0)).mayHaveCaffeine && !Food(name: "Coconut water").mayHaveCaffeine && !Food(name: "GU Energy Gel").mayHaveCaffeine && { var f = zeroCan; f.label[.caffeine] = 0; return !f.needsCaffeine }())
+
+// Electrolytes added as food
+func sorted(_ name: String, _ label: NutritionLabel = listed(carbs: 0, sodium: 500), chose: Bool? = nil) -> Food { var f = Food(name: name, label: label); f.choseKind = chose; f.sortByName(); return f }
+check("electrolytes and salt tabs added as food move to electrolytes", ["Electrolytes", "LMNT Citrus Salt", "Salt Tabs", "Liquid I.V. Lemon Lime", "SaltStick Caps", "Orange electrolyte powder"].allSatisfy { let f = sorted($0); return f.kind == .electrolytes && !f.canSuggest && !f.isSuggested })
+check("carb powder added as food moves to carb powder", sorted("Carb powder", listed(carbs: 25)).kind == .carbPowder && !sorted("Maltodextrin", listed(carbs: 25)).canSuggest)
+check("regular foods, gels and chews stay where they are", ["Salted pretzels", "Banana", "Salt and vinegar chips", "Electrolyte chews", "Electrolyte gel", "Potato, salted"].allSatisfy { sorted($0).canSuggest })
+check("a category the athlete picked is never changed", sorted("Electrolytes", chose: true).canSuggest)
+check("an electrolyte mix with carbs stays under electrolytes, and its carbs aren't food carbs", { let f = sorted("Liquid IV", listed(carbs: 11, sodium: 500)); return f.kind == .electrolytes && f.goesInBottle && f.towardGoals.carbs == 0 && f.towardGoals.sodium == 500 }())
+check("salt tabs are carried, and tablets that dissolve go in the bottle", !sorted("Salt tabs").goesInBottle && !sorted("SaltStick").goesInBottle && sorted("Nuun tablets").goesInBottle)
+
+// Food, the bottle and other things to carry are three separate groups.
+var salts = Food(name: "Salts", label: listed(sodium: 300), canSuggest: false); salts.supplementKind = .electrolytes
+let scoop = Food(name: "Powder", serving: "1 scoop", label: listed(carbs: 25), canSuggest: false), saltCap = Food(name: "Salt", serving: "1 capsule", label: listed(sodium: 200), canSuggest: false)
+var trio = RaceBook(race: fullBook.race, foods: [gel, salts, scoop, saltCap], plan: FuelingPlan(targets: [LoopTarget(startingLoop: 2, goal: LoopGoal(carbs: 75, sodium: 500))],
+    scheduled: [(scoop, 1), (salts, 2), (saltCap, 1)].map { ScheduledItem(foodID: $0.0.id, amount: .servings(1), frequency: .everyLoops($0.1, startingLoop: 2), place: .carried) }, caffeine: [], bottle: FluidUnit.millilitersPerOunce * 16))
+trio.start(at: t0); trio.log.athleteIsIn(from: 1, at: t0 + 3000, device: "d")
+check("the bottle follows the schedule: powder every loop, electrolytes every second", Set(trio.dueInBottle(inLoop: 2).map(\.foodID)) == [scoop.id, salts.id] && trio.dueInBottle(inLoop: 3).map(\.foodID) == [scoop.id] && trio.dueToCarry(inLoop: 2).map(\.foodID) == [saltCap.id])
+check("water goes out on every loop from loop 2", !trio.needsBottle(inLoop: 1) && trio.needsBottle(inLoop: 2) && trio.needsBottle(inLoop: 3))
+trio.logBottle([salts.id: 1, scoop.id: 1], milliliters: 0, loop: 2, by: "A", device: "d", at: t0 + 3005)
+check("powder logged before the water isn't called plain water", trio.needsBottle(inLoop: 2) && trio.dueInBottle(inLoop: 2).isEmpty && !trio.hasPlainBottle(inLoop: 2))
+trio.undoLast(inLoop: 2, device: "d")
+trio.logBottle([salts.id: 1, scoop.id: 1], milliliters: FluidUnit.millilitersPerOunce * 16, loop: 2, by: "A", device: "d", at: t0 + 3010)
+check("a logged bottle isn't the food, and leaves the rest of the schedule", !trio.needsBottle(inLoop: 2) && trio.dueInBottle(inLoop: 2).isEmpty && !trio.hasLoggedFood(inLoop: 2) && trio.dueToCarry(inLoop: 2).count == 1 && trio.needsBottle(inLoop: 3))
+check("a goal isn't met by powder", trio.chart(.carbs, at: t0 + 3020).first { $0.loop == 2 }?.amount == 0 && trio.raceTotal().nutrients.carbs == 0 && trio.raceBottleCarbs() == 25)
+trio.logBottle([scoop.id: 2], milliliters: 0, loop: 2, by: "A", device: "d", at: t0 + 3015)
+check("extra powder doesn't count as the food either", !trio.hasLoggedFood(inLoop: 2) && trio.bottleCarbs(inLoop: 2) == 75)
+trio.undoLast(inLoop: 2, device: "d")
+trio.undoLast(inLoop: 2, device: "d")
+check("one Undo takes back the whole bottle", trio.log.entries(inLoop: 2).isEmpty && trio.needsBottle(inLoop: 2))
+check("the bottle size reaches the race plan", { var d = draft; d.bottle = 500; return d.plan().bottle == 500 }())
+
+// Food search. The answers are shortened from real ones.
+let plainFoods = PlainFoods(Data(#"[["Cola",[["1 can (370 g)",370],["1 fl oz (31 g)",30.8]],10.4,3,8,42,5,0,"coke soda"],["Bananas, raw",[["1 medium (118 g)",118],["1 cup, sliced (150 g)",150]],22.84,1,0,89,358,27],["Snacks, banana chips",[["1 oz (28 g)",28.35]],58.4,6,0,519,536,76],["Pepper, banana, raw",[],5.35,13,null,27,256,17],["Potatoes, boiled, flesh, with salt",[["0.5 cup (78 g)",78]],20.1,240,0,87,379,22]]"#.utf8))!
+check("foods are suggested from part of a word, the plain one first", plainFoods.matching("ban").map(\.name) == ["Bananas, raw", "Snacks, banana chips", "Pepper, banana, raw"] && plainFoods.matching("zz").isEmpty)
+check("plurals, word order and other names all find the food", plainFoods.matching("boiled potato").count == 1 && plainFoods.matching("potatoes boiled").count == 1 && plainFoods.matching("coke").first?.name == "Cola")
+let oneBanana = plainFoods.matching("banana")[0]
+check("nutrition follows the serving size", oneBanana.serving == "1 medium (118 g)" && oneBanana.label[.carbs] == 27 && oneBanana.label(grams: oneBanana.sizes[1].grams)[.carbs] == 34.3 && oneBanana.label(grams: 236)[.carbs] == 53.9)
+check("a nutrient the list doesn't have stays not listed", plainFoods.matching("pepper")[0].label[.caffeine] == nil && plainFoods.matching("pepper")[0].serving == "100 g")
+check("two gels have twice the carbs, and an unknown weight offers no sizes", bpn?.label(grams: 82)[.carbs] == 48 && bpn?.sizes.first?.name == "1 gel (41 g)" && gu?.sizes.isEmpty == true)
+let related = Data(#"{"hits":[{"product_name":"Energy Gel","brands":["xx:GU"],"serving_quantity":32,"nutriments":{"carbohydrates_100g":70}},{"product_name":"Oat drink","serving_quantity":200,"nutriments":{"carbohydrates_100g":7}}]}"#.utf8)
+check("brand results without the words typed are left out", OpenFoodFacts.foods(fromSearch: related, words: "gu gels")?.map(\.name) == ["GU Energy Gel"])
+if let list = try? Data(contentsOf: URL(fileURLWithPath: "../YardByYard/PlainFoods.json")), let real = PlainFoods(list) {
+    let wanted = ["banana": "Banana", "bana": "Banana", "potato": "Boiled potato, salted", "boiled potatoes": "Boiled potato, salted", "rice": "White rice, cooked", "coke": "Cola", "broth": "Chicken broth", "pretzel": "Pretzels, salted", "watermelon": "Watermelon",
+                  "peanut butter": "Peanut butter", "egg": "Scrambled egg", "ramen": "Ramen noodles, dry", "coffee": "Coffee, black", "quesadilla": "Cheese quesadilla", "pickles": "Dill pickle", "oreo": "Chocolate sandwich cookies", "m&m": "M&M's, milk chocolate",
+                  "gummy bears": "Gummy candy", "orange": "Orange", "fries": "French fries", "dates": "Medjool dates", "oatmeal": "Oatmeal, cooked with water", "pizza": "Cheese pizza", "honey": "Honey", "avocado": "Avocado", "chips": "Potato chips, salted", "salt": "Table salt"]
+    let cans = ["red bull zero", "red bull sugar free", "red bull"].compactMap { real.matching($0).first }
+    check("every Red Bull has the caffeine printed on the can", cans.map(\.name) == ["Red Bull Zero", "Red Bull Sugarfree", "Red Bull"] && cans.allSatisfy { abs(($0.label[.caffeine] ?? 0) - 80) < 0.5 && abs(($0.label(grams: $0.sizes[1].grams)[.caffeine] ?? 0) - 114) < 1 } && cans[0].source != nil)
+    let wrong = wanted.filter { real.matching($0.key).first?.name != $0.value }
+    for (typed, name) in wrong { print("       \(typed): wanted \(name), got \(real.matching(typed).prefix(3).map(\.name))") }
+    check("common race foods come first in the real list", wrong.isEmpty)
+    let begin = Date(); _ = real.matching("b"); print(String(format: "       one search takes %.0f ms", Date().timeIntervalSince(begin) * 1000))
+} else { check("the food list opens", false) }
+let found = OpenFoodFacts.foods(fromSearch: Data(#"{"hits":[{"product_name":"Banana chips","brands":["xx:Kirkland Signature"],"serving_size":"30 g","serving_quantity":"30","nutriments":{"carbohydrates_100g":60,"sodium_100g":0.01}},{"product_name":"No numbers","nutriments":{}}]}"#.utf8))
+check("a name search gives products with their carbs, without the brand's language code", found?.count == 1 && found?[0].name == "Kirkland Signature Banana chips" && found?[0].label[.carbs] == 18)
+check("an unreadable search answer isn't an empty one", OpenFoodFacts.foods(fromSearch: Data("oops".utf8)) == nil && PlainFoods(Data("oops".utf8)) == nil)
+check("the fluid goal carries on when goals change later", { var s = setup; s.laterTarget = LoopTarget(startingLoop: 5, goal: LoopGoal(carbs: 50, sodium: 300)); return s.plan().goal(forLoop: 6) == LoopGoal(carbs: 50, sodium: 300, fluids: 500) }())
+check("solid food not listing fluids isn't a gap, but a drink is", { var b = setup.book()!; let cola = Food(name: "Cola", label: listed(carbs: 30), isDrink: true), bar = Food(name: "Bar", label: listed(carbs: 30))
+    b.foods[cola.id] = cola; b.foods[bar.id] = bar; return !b.mayBeMore(.fluids, [bar.id]) && b.mayBeMore(.fluids, [cola.id]) }())
+
+// Files saved by the version before this one, given as a folder: yardcheck <folder>
+struct OldFile: Decodable { var draft: RaceDraft?; var books: [RaceBook]; var setups: [UUID: RaceDraft]? }
+if CommandLine.arguments.count > 1 {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+    for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.pathExtension == "json" {
+        let old = try? JSONDecoder().decode(OldFile.self, from: Data(contentsOf: file))
+        check("older file opens: \(file.lastPathComponent)", old != nil && (old?.draft != nil || old?.books.isEmpty == false))
+        if let book = old?.books.first { print("       \(book.race.name): loop \(book.log.currentLoop), \(book.log.entries.count) entries, \(book.foods.count) foods") }
+    }
+}
 
 print("\n\(checks - failures) of \(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

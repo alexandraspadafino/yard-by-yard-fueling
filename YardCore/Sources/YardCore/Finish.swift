@@ -3,7 +3,7 @@ import Foundation
 public struct ChartRow: Equatable, Sendable {
     public let loop: Int
     public let amount: Double
-    /// Only carbs and sodium have goals.
+    /// Only carbs, sodium and fluids have goals.
     public let goal: Double?
     /// Some food's label didn't list this, so the real amount could be higher.
     public let mayBeMore: Bool
@@ -14,7 +14,7 @@ extension Nutrient {
         switch self {
         case .carbs: "g"
         case .calories: ""
-        case .fluids: "ml"
+        case .fluids: FluidUnit.current.title
         default: "mg"
         }
     }
@@ -22,6 +22,7 @@ extension Nutrient {
     /// "200 mg", "200+ mg" when some food's label didn't list it, or "Not listed" when none of them did.
     public func text(_ amount: Double, mayBeMore: Bool, withUnit: Bool = true) -> String {
         if mayBeMore, amount == 0 { return "Not listed" }
+        let amount = self == .fluids ? FluidUnit.current.shown(amount) : amount
         return amount.formatted(.number.precision(.fractionLength(0))) + (mayBeMore ? "+" : "") + (withUnit && !unit.isEmpty ? " " + unit : "")
     }
 }
@@ -47,18 +48,27 @@ extension RaceBook {
         (1...lastLoop(at: now)).compactMap { loop in
             if loop == 1, log.entries(inLoop: 1).isEmpty { return nil }
             let total = log.total(inLoop: loop, foods: foods), goal = plan.goal(forLoop: loop)
-            return ChartRow(loop: loop, amount: total.nutrients[nutrient], goal: nutrient == .carbs ? goal?.carbs : nutrient == .sodium ? goal?.sodium : nil,
+            return ChartRow(loop: loop, amount: total.nutrients[nutrient], goal: nutrient == .carbs ? goal?.carbs : nutrient == .sodium ? goal?.sodium : nutrient == .fluids ? goal?.fluids : nil,
                             mayBeMore: mayBeMore(nutrient, total.missing[nutrient]))
         }
     }
 
     /// A sodium pill that doesn't list carbs isn't a gap in the carbs, the same as on the race screen.
-    private func mayBeMore(_ nutrient: Nutrient, _ missing: Set<UUID>?) -> Bool {
+    public func mayBeMore(_ nutrient: Nutrient, _ missing: Set<UUID>?) -> Bool {
         (missing ?? []).contains { id in
+            // Solid food not listing fluids isn't a gap either.
+            if nutrient == .fluids { return foods[id].map { $0.isDrink == true } ?? true }
             guard nutrient == .carbs || nutrient == .sodium, let food = foods[id] else { return true }
             return food.canSuggest || food.label == NutritionLabel()
         }
     }
+
+    /// Carbs logged from the bottle, such as carb powder, which are shown on their own.
+    public func bottleCarbs(inLoop loop: Int) -> Double { bottleCarbs(amounts(log.entries(inLoop: loop))) }
+    public func bottleCarbs(_ amounts: [UUID: Double]) -> Double {
+        amounts.reduce(0) { sum, item in sum + (foods[item.key].map { $0.isBottleCarbs ? $0.label.known.carbs : 0 } ?? 0) * item.value }
+    }
+    public func raceBottleCarbs() -> Double { Set(log.entries.values.map(\.loop)).reduce(0) { $0 + bottleCarbs(inLoop: $1) } }
 
     public func raceTotal() -> (nutrients: Nutrients, missing: Set<Nutrient>) {
         var sum = Nutrients(), missing = Set<Nutrient>()
@@ -68,6 +78,12 @@ extension RaceBook {
             missing.formUnion(total.missing.filter { mayBeMore($0.key, $0.value) }.keys)
         }
         return (sum, missing)
+    }
+
+    /// How many loops reached the carb goal, within the same 10 g that counts as a match in the suggestions. nil when no loop had a goal.
+    public func carbGoalsMet(at now: Date) -> (met: Int, of: Int)? {
+        let rows = chart(.carbs, at: now).filter { $0.goal != nil }
+        return rows.isEmpty ? nil : (rows.filter { $0.amount >= $0.goal! - Suggester.carbRange }.count, rows.count)
     }
 
     /// How long the race lasted, or has lasted so far.

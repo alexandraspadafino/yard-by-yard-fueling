@@ -25,16 +25,16 @@ struct EndRaceSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Text(book.hasEnded ? "Fix the finish" : "End the race?").font(.yard(22, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
+                Text(book.hasEnded ? "Fix the finish" : "End the race?").font(.yard(26, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
                 if let n = book.loopsFinished {
                     let section = book.race.tracking.section
-                    Text("The athlete has come in from \(n) \(section)\(n == 1 ? "" : "s"). If they just finished one, go back and tap Athlete is in first.").font(.yard(14.5))
+                    Text("The athlete has come in from \(n) \(section)\(n == 1 ? "" : "s"). If they just finished one, go back and tap Athlete is in first.").font(.yard(16))
                 }
-                Text("You can still fix entries after.").font(.yard(14.5))
+                Text("You can still fix entries after.").font(.yard(16))
                 Field(label: "Finish time") { DatePicker("Finish time", selection: $time, in: book.race.start...Date.now).labelsHidden() }
                     .environment(\.timeZone, book.race.timeZone)
                 NumberField(label: "Distance covered, \(unitName(book.race.unit))", prompt: "Optional", value: $distance)
-                if let problem { Text(problem).font(.yard(13.5, bold: true)) }
+                if let problem { Text(problem).font(.yard(13, bold: true)) }
                 Button(book.hasEnded ? "Save" : "End race") {
                     // Read again here, so a race ended right now isn't refused as being in the future.
                     if model.end(book, at: min(time, .now), meters: distance.map { $0 * book.race.unit.meters }) { dismiss() } else {
@@ -42,7 +42,7 @@ struct EndRaceSheet: View {
                     }
                 }
                 .buttonStyle(MainButton()).disabled(distance.map { $0 > 10_000 } ?? false)
-                Button(book.hasEnded ? "Cancel" : "Keep going") { dismiss() }.buttonStyle(OutlineButton())
+                Button(book.hasEnded ? "Cancel" : "Keep going") { dismiss() }.buttonStyle(SecondButton())
             }
             .multilineTextAlignment(.center)
             .foregroundStyle(Color(theme.ink))
@@ -58,28 +58,30 @@ struct SummaryPage: View {
     let book: RaceBook
     @State private var fixesEnd = false
     @State private var confirmsDelete = false
+    @State private var showsMore = false
 
-    private var title: String {
-        guard let n = book.loopsFinished else { return "Finished" }
-        return "\(n) \(book.race.tracking.section)\(n == 1 ? "" : "s")"
-    }
+    private var section: String { book.race.tracking.section }
 
     var body: some View {
-        RacePage(title: title) {
-            Text(book.race.name).font(.yard(18, bold: true))
+        RacePage(title: model.athleteName(in: book).map { "Well done, \($0)!" } ?? "Well done!") {
+            Button("Fix the finish", systemImage: "pencil") { fixesEnd = true }
+            if !model.hasRaceGoing { Button("The race isn't over", systemImage: "arrow.uturn.backward") { model.reopen(book) } }
+            Button("Delete this race", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+        } content: {
+            Text(book.race.name).font(.yard(16, bold: true))
             Card {
-                HStack {
+                HStack(alignment: .top) {
+                    if let n = book.loopsFinished { big("\(n)", n == 1 ? section : "\(section)s") }
                     big(book.race.finishedMeters.map { distanceText($0, book.race.unit) } ?? "–", unitName(book.race.unit))
-                    big(Duration.seconds(book.duration(at: .now)).formatted(.time(pattern: .hourMinuteSecond)), "hours:min:sec")
+                    big(Duration.seconds(book.duration(at: .now)).formatted(.time(pattern: .hourMinuteSecond)), "time")
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
+            }
+            if let goals = book.carbGoalsMet(at: .now) {
+                Text("Carb goal met on \(goals.met) of \(goals.of) \(section)\(goals.of == 1 ? "" : "s")").font(.yard(16, bold: true))
             }
             totals
             LogContent(book: book, now: .now)
-            Button("Fix finish time or distance") { fixesEnd = true }.buttonStyle(OutlineButton())
-            if !model.hasRaceGoing { Button("The race isn't over") { model.reopen(book) }.buttonStyle(OutlineButton()) }
-            Button("Delete this race") { confirmsDelete = true }
-                .font(.yard(14, bold: true)).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(Color(theme.mutedInk))
         } footer: {
             Button("Done") { model.closeSummary() }.buttonStyle(MainButton())
         }
@@ -92,17 +94,18 @@ struct SummaryPage: View {
 
     private func big(_ value: String, _ label: String) -> some View {
         VStack(spacing: 3) {
-            Text(value).font(.yard(26, bold: true, as: .title))
+            Text(value).font(.yard(26, bold: true, as: .title)).lineLimit(1).minimumScaleFactor(0.5)
             Text(label).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
         }
         .frame(maxWidth: .infinity).accessibilityElement(children: .combine)
     }
 
     private var totals: some View {
-        let total = book.raceTotal(), hourly = book.perHour(at: .now)
+        let total = book.raceTotal(), hourly = book.perHour(at: .now), powder = book.raceBottleCarbs()
         func show(_ n: Nutrient, _ from: Nutrients) -> String {
             n.text(from[n], mayBeMore: total.missing.contains(n))
         }
+        let main: [Nutrient] = [.carbs, .sodium, .caffeine, .fluids], shown = main + (showsMore ? Nutrient.formOrder.filter { !main.contains($0) } : [])
         return Card {
             Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 11) {
                 GridRow {
@@ -111,16 +114,25 @@ struct SummaryPage: View {
                     Text("Per hour")
                 }
                 .font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
-                ForEach(Nutrient.formOrder, id: \.self) { n in
+                ForEach(shown, id: \.self) { n in
                     GridRow {
-                        Text(n.title).font(.yard(13, bold: true)).frame(maxWidth: .infinity, alignment: .leading)
-                        Text(show(n, total.nutrients)).font(.yard(13))
-                        Text(hourly.flatMap { $0[n] == 0 && total.missing.contains(n) ? nil : show(n, $0) } ?? "–").font(.yard(13))
+                        Text(n.title).font(.yard(16, bold: true)).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(show(n, total.nutrients)).font(.yard(16))
+                        Text(hourly.flatMap { $0[n] == 0 && total.missing.contains(n) ? nil : show(n, $0) } ?? "–").font(.yard(16))
+                    }
+                    if n == .carbs, powder > 0 {
+                        GridRow {
+                            Text("Carbs in the bottle").font(.yard(16, bold: true)).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(n.text(powder, mayBeMore: false)).font(.yard(16))
+                            Text(hourly == nil ? "–" : n.text(powder * 3600 / book.duration(at: .now), mayBeMore: false)).font(.yard(16))
+                        }
                     }
                 }
             }
-            .padding(.vertical, 10)
-            if total.missing.contains(where: { total.nutrients[$0] > 0 }) {
+            .padding(.top, 12)
+            Button(showsMore ? "Less" : "More") { showsMore.toggle() }.font(.yard(16, bold: true)).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(.rect)
+                .accessibilityLabel(showsMore ? "Fewer totals" : "More totals")
+            if shown.contains(where: { total.missing.contains($0) && total.nutrients[$0] > 0 }) {
                 Text("+ means a food's label didn't list it, so there may be more.").font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
             }
@@ -130,10 +142,9 @@ struct SummaryPage: View {
 
 struct RacesPage: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        let books = model.books.sorted { $0.race.start > $1.race.start }
+        let books = model.finishedBooks
         SetupPage(title: "My races") {
             Card {
                 ForEach(books) { book in
@@ -142,41 +153,38 @@ struct RacesPage: View {
                 }
             }
         } footer: {
-            Button("New race") { model.startSetup() }.buttonStyle(MainButton())
+            // One race at a time. The one going is on Home.
+            if !model.hasRaceGoing { Button(model.draft == nil ? "New race" : "Continue setting up") { model.newRace() }.buttonStyle(MainButton()) }
         }
     }
 
     private func detail(_ book: RaceBook) -> String {
         var style = Date.FormatStyle(date: .long, time: .omitted)
         style.timeZone = book.race.timeZone
-        return [book.race.start.formatted(style), book.race.finishedMeters.map { "\(distanceText($0, book.race.unit)) \(unitName(book.race.unit))" }]
+        let section = book.race.tracking.section
+        return book.race.start.formatted(style) + "\n" + [book.loopsFinished.map { "\($0) \(section)\($0 == 1 ? "" : "s")" },
+                book.race.finishedMeters.map { "\(distanceText($0, book.race.unit)) \(unitName(book.race.unit))" }, clockText(book.duration(at: .now))]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
 
-/// Who is helping, the reminder, the colors, and ending the race.
-struct CrewPage: View {
+/// The reminder, the colors, and ending the race.
+struct SettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     let book: RaceBook
     @State private var ends = false
 
     var body: some View {
-        TabPage(title: "Crew") {
-            Card {
-                Text("Crew sharing isn't ready yet. Everything is saved on this phone, and it works with no signal.")
-                    .font(.yard(14.5)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-            }
-            if !book.hasEnded {
-                Text("Remind me if nothing is logged for").font(.yard(16, bold: true)).padding(.top, 6)
-                Segments(options: [("Off", nil), ("45 min", 2700), ("1 hour", 3600), ("2 hours", 7200)] as [(String, TimeInterval?)],
-                         selection: Binding { book.race.reminderAfter } set: { model.setReminder($0, in: book) })
-                if book.race.reminderAfter != nil { BlockedNote() }
-            }
-            Text("Colors").font(.yard(16, bold: true)).padding(.top, 6)
+        TabPage(title: "Settings") {
+            Text("Remind me if nothing is logged for").font(.yard(16, bold: true)).padding(.top, 6)
+            Segments(options: reminderChoices, selection: Binding { book.race.reminderAfter } set: { model.setReminder($0, in: book) })
+            if book.race.reminderAfter != nil { BlockedNote() }
+            Text("Colors").font(.yard(16, bold: true)).padding(.top, 10)
             Segments(options: [("Follow the sun", ColorChoice.sun), ("Always day", .day), ("Always night", .night)], selection: Bindable(model).colors)
             if book.race.actualStart != nil {
-                Button("End race") { ends = true }.buttonStyle(OutlineButton()).padding(.top, 24)
+                RowLine().padding(.top, 48)
+                Button("End race") { ends = true }.buttonStyle(SecondButton()).padding(.top, 12)
             }
         }
         .sheet(isPresented: $ends) { EndRaceSheet(book: book).environment(\.theme, theme) }
@@ -191,20 +199,11 @@ struct FoodsTab: View {
     @Binding var page: FoodPage?
 
     var body: some View {
-        let foods = Binding { model.foods(of: book) } set: { model.setFoods($0, of: book) }
-        switch page {
-        case nil: TabPage(title: "Foods and drinks") { FoodList(foods: foods) { page = $0 } }
-        case .add(let kind): AddFoodPage(kind: kind, back: { page = nil }, open: { page = $0 })
-        case .barcode(let kind): BarcodePage(kind: kind, back: { page = .add(kind) }, open: { page = $0 })
-        case .photo(let kind): AddFoodPage(kind: kind, back: { page = .add(kind) }, open: { page = $0 }, startsWithPhoto: true)
-        case .check(let food, let isNew, let note, let status):
-            FoodForm(food: food, isNew: isNew, note: note, status: status, back: { page = isNew ? .add() : nil }) { saved in
-                foods.wrappedValue = isNew ? foods.wrappedValue + [saved] : foods.wrappedValue.map { $0.id == saved.id ? saved : $0 }
-                page = nil
-            } delete: {
-                foods.wrappedValue.removeAll { $0.id == food.id }
-                page = nil
-            }
+        let foods = Binding { model.foods(of: book) } set: { model.setFoods($0, of: book) }, allergies = model.allergies(in: book)
+        if page == nil {
+            TabPage(title: "Foods and drinks") { FoodList(foods: foods, allergies: allergies) { page = $0 } }
+        } else {
+            FoodFlow(foods: foods, page: $page, allergies: allergies, past: []) { id in foods.wrappedValue.removeAll { $0.id == id } }
         }
     }
 }
@@ -218,11 +217,11 @@ struct TabPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(.yard(27, bold: true, as: .title)).accessibilityAddTraits(.isHeader)
+                Text(title).font(.yard(26, bold: true, as: .title)).accessibilityAddTraits(.isHeader)
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 14)
+            .padding(.horizontal, 16).padding(.vertical, 14)
         }
         .foregroundStyle(Color(theme.ink))
         .background(Color(theme.background).ignoresSafeArea())

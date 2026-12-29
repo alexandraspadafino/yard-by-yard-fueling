@@ -11,7 +11,22 @@ An iPhone app where an ultramarathon athlete and their crew track what the athle
 - The main purpose is tracking macros per loop (or stop, or hour): carbs, sodium, potassium, magnesium, fluids, calories and caffeine.
 - The athlete must enter their fueling plan before the race can start.
 - No stock tracking. The app assumes there is always enough food.
-- Look: the "Night trail" design (rolling hills, a headlamp beam, large condensed lettering). The layout stays the same all day. The font is Verdana. Setup screens are centered under an illustrated trail, with a progress line and "N more to go" at the top. A runner moves along the trail as questions are answered. Only the colors change: all purple at night (including the buttons, which are dark purple with white text), pink and orange at sunrise and sunset, "Golden morning" in the daytime (golden sky, coral hills, pink buttons, no purple). Every screen follows the time of day, including the opening screen and setup, using the race's town when there is one and the phone's clock otherwise. They blend gradually with no sudden switch, and text and buttons must stay readable at every point in the blend.
+- Look: the "Night trail" design (rolling hills, a headlamp beam, large condensed lettering). The layout stays the same all day. The font is Verdana everywhere, except the app's name in the logo and the launch animation, which use Barlow. Sign-in and Home are the launch animation's purple (#B757EB), with a runner on the trail. Every other screen follows the time of day, and the sun or moon in its picture moves with it. Forms are left-aligned, with a progress line, and related answers share one card. The main button is purple at night, lilac around sunrise and sunset, and burnt orange on the cream of daytime: never orange on purple, and never white. There are four text sizes (13, 16, 26, 56) and one corner shape. The race clock and carbs use the largest size. Through the day, only the colors change: all purple at night, pink and orange at sunrise and sunset, "Golden morning" in the daytime (golden sky, coral hills, no purple). The time of day comes from the phone's clock. They blend gradually with no sudden switch, and text and buttons must stay readable at every point in the blend.
+
+## Screen redesign, December 28, 2026
+
+Agreed screen by screen with the product owner. **Where the checklist below disagrees, this section wins.** The app builds and its tests are listed under "Needed". It still has to be tried on a real phone.
+
+- **Getting started:** the launch animation blends into the first screen. Sign in with Apple, or continue without an account. Home shows "I'm racing", or "Continue <race name>" when a race is set up. "I'm crewing" says "Coming soon". A Home button is on every screen except during a race.
+- **Athlete profile:** five pages, filled in once before the first race. Name, date of birth, body weight and an answer about allergies are required. Each race gets its own copy, which can be changed for that race only.
+- **Race setup:** race details on one page, then the kind of race, tracking, foods, goals and one schedule page that includes caffeine. A backyard race skips the tracking question. Everything is added on the foods page: food, drinks, gels, electrolytes, caffeine and powders. The schedule page lists the supplements already added, and nothing is added or scanned there. Searching by name suggests foods while typing, from a list in the app, and the serving size can be picked. Brands are one tap further. The plan page lists anything missing first and shows the plan loop by loop.
+- **Goals:** still set by the athlete and never filled in from a recommendation. A new race starts from the last race's goals. Typical ranges are shown with their source, marked "Recommendation only, not medical advice".
+- **During the race:** the goals for the loop being prepared in a small strip at the top, then the clock, what to have ready (food, what to take before going out, and what to carry), and one large button. The Race page never scrolls: it packs closer until everything fits, down to the smallest iPhone. A backyard race counts down to when the loop closes, and the phone alerts 10 minutes before. Changing the start time, goals or plan is in a small menu.
+- **"Athlete is in":** feelings, then three separate cards, each logged on its own: the food to eat for the loop; the bottle for that loop, which is water on every loop plus the carb powder and electrolytes the schedule calls for; and anything else on the schedule, such as caffeine and pills. The bottle size is set once with the schedule. Anything not taken can be unticked first. Then bathroom and a note.
+- **Log:** one short card per loop with the carbs taken in, no goals, and an **Edit** button that opens everything about that loop; or a chart, which marks the goals. **Settings** replaces the Crew tab: reminder, colors and End race.
+- **Afterwards:** the summary leads with loops, distance and time, then how many loops met the carb goal.
+
+Stage 2, still to be planned together: the post-race analysis with Apple Health (see `REQUIREMENTS.md`, section 6).
 
 ## Step-by-step checklist
 
@@ -91,7 +106,6 @@ Simplified on December 24, 2026. This screen must stay simple: crew uses it tire
 - [x] **End race** stays on the Crew tab
 
 ### Left out on purpose
-- Water bottle size (water amounts are set in the plan)
 - A separate step for checking or changing a single loop (use "only certain loops")
 - Hourly averages and food buttons on the main race screen; logging happens after "Athlete is in"
 - Stock tracking
@@ -106,16 +120,17 @@ Simplified on December 24, 2026. This screen must stay simple: crew uses it tire
 - Every log can be undone.
 - The race can start with no crew. The athlete can log alone.
 - With **No split**, goals and schedules work per hour, and the totals show the race so far. Decided December 24, 2026.
-- Goals start empty in setup, so the app never seems to recommend a number.
+- Goals start empty in setup, or from the last race's goals. The app may show typical ranges with their source, but never fills them in.
 - When tracking by time or with no split, the race screen has a **Log food** button in place of **Athlete is in**.
 - The app works out sunrise and sunset from the race's town, so colors change on time without signal or location tracking. A setting keeps day or night colors on.
-- Everything logged after "Athlete is in" counts toward the loop shown on the screen, which is the one about to start. Scheduled items, carried or not, are logged together when they are handed over. If the athlete doesn't finish something, crew corrects it in the Log.
-- The athlete sets every target. The app suggests combinations only from the athlete's own foods, to reach the athlete's own number. It never recommends a target and never interprets how the athlete feels.
-- Suggestions count what is already logged for that loop and carbs still to come from scheduled items such as carb powder. For example, with a 75 g target and 25 g of carb powder due, they aim for 50 g of food.
+- Everything logged after "Athlete is in" counts toward the loop shown on the screen, which is the one about to start. Scheduled items, carried or not, are logged when they are handed over, apart from the food. If the athlete doesn't finish something, crew corrects it in the Log.
+- The athlete sets every target. The app suggests combinations only from the athlete's own foods, to reach the athlete's own number. It never sets a target and never interprets how the athlete feels.
+- Carb powder is its own thing and never counts toward the carb goal, which is for food. With a 75 g target and 25 g of carb powder due, suggestions still aim for 75 g of food. The powder's carbs are shown separately in the stop page, log and summary. Its sodium still counts toward the sodium goal. Other scheduled items count toward the goals. Decided December 29, 2026.
 - Sodium counts everything together: food, pills, electrolytes and drinks. If sodium is still short, the app shows the amount but never tells the athlete to take extra pills.
 - A combination counts as a match when the loop total is within 10 g of the carb goal, and within 15% (or 75 mg, if larger) of the sodium goal. If fewer than three match, the app adds the next closest and labels them "Next closest to the goals". These limits are a starting point to test with real athletes.
 - Matches are ranked by how close they are to both goals. The list favors variety, so the options aren't near copies of each other.
-- Foods with caffeine are left out of suggestions and only come up at the athlete's caffeine times. They can still be logged any time with **Let me pick**. Carbs and sodium in the planned caffeine item count toward that loop.
+- Foods and drinks with 10 mg of caffeine or more in a serving are left out of suggestions, show under Caffeine on the schedule page, and only come up at the athlete's caffeine times. Less than that is a trace, such as in chocolate, and can be suggested. They can still be logged any time with **Let me pick**. Carbs and sodium in the planned caffeine item count toward that loop.
+- With nausea, a suggestion is one or two small items. If those can't reach the carb goal, the closest are shown as "Next closest to the goals".
 - Suggestions use whole servings and prefer fewer items. Setup shows a few ideas; "Athlete is in" shows only the best match, and **Show another** steps through the rest.
 - The same combination is never suggested two loops in a row unless nothing else fits, and is less likely for two loops after that.
 - Starred favorites are suggested more often, about half to two thirds of loops in testing. Any food tends to rest after two loops in a row. Both rules may move a suggestion a little further from the targets (up to about 8 g of carbs in the prototype).
@@ -164,7 +179,7 @@ This logic is built and tested in `YardCore`. Sending changes between phones is 
 
 ## Barcode scanning
 
-Looking up a barcode needs an internet connection, so foods should be scanned before race day. Results are saved on the phone. Without signal or a match, the user photographs the label or types it in. Label photos are read on the phone and never uploaded. Only the barcode number is sent to the food database, never anything about the athlete or race. Planned: Open Food Facts first, then USDA as a backup for snacks. In testing, Open Food Facts had BPN Go Gels and common snacks and drinks, but few RAW Nutrition products, and caffeine was almost always missing. The app must show caffeine as "not listed", never as 0, so the athlete adds it from the label. License terms still need checking before launch.
+Looking up a barcode needs an internet connection, so foods should be scanned before race day. Results are saved on the phone. Without signal or a match, the user searches by name, photographs the label or types it in. Label photos are read on the phone and never uploaded. Only the barcode number or the words typed into search are sent, never anything about the athlete or race. Barcodes use Open Food Facts. Search uses a USDA food list that is part of the app (`PlainFoods.json`, SR Legacy, public domain), so it's instant, works without signal and needs no key. Its first foods have everyday names and are the ones athletes use most. Brands come from Open Food Facts, which doesn't allow a search with every letter, so they wait for a tap. In testing, Open Food Facts had BPN Go Gels and common snacks and drinks, but few RAW Nutrition products, and caffeine was almost always missing. The app must show caffeine as "not listed", never as 0, so the athlete adds it from the label. License terms still need checking before launch.
 
 ## Sync: decision needed before phase 2
 
@@ -198,9 +213,9 @@ App Store guideline 5.1.3(ii) says apps "may not store personal health informati
 
 ## Not in v1
 
-Android, Apple Watch, several athletes per race, file export, stock tracking, copying foods to a new race, recommended targets, Strava or Apple Health connections.
+Android, Apple Watch, several athletes per race, file export, stock tracking, recommended targets, Strava. Apple Health comes with stage 2.
 
 ## Needed
 
 - Xcode, for the phase 1 screens. The logic in `YardCore` runs without it: `cd YardCore && swift run yardcheck`
-- Apple Developer Program membership (about $99/year), for phase 2 onward
+- Apple Developer Program membership (about $99/year), for real Sign in with Apple and phase 2 onward. Until then the Debug build leaves out the Sign in with Apple permission, because free accounts cannot use it. After joining, set Code Signing Entitlements for Debug back to `YardByYard.entitlements`.

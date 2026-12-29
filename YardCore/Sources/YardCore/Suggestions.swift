@@ -2,9 +2,11 @@ import Foundation
 
 public struct LoopGoal: Codable, Equatable, Sendable {
     public var carbs, sodium: Double
-    public init(carbs: Double, sodium: Double) { self.carbs = carbs; self.sodium = sodium }
+    /// Milliliters. nil when the athlete didn't set one. Suggestions don't use it.
+    public var fluids: Double?
+    public init(carbs: Double, sodium: Double, fluids: Double? = nil) { self.carbs = carbs; self.sodium = sodium; self.fluids = fluids }
     /// Only catches typing mistakes. It says nothing about how much anyone should have.
-    public var isValid: Bool { carbs > 0 && carbs <= 1000 && sodium >= 0 && sodium <= 10_000 }
+    public var isValid: Bool { carbs > 0 && carbs <= 1000 && sodium >= 0 && sodium <= 10_000 && (fluids.map { $0 > 0 && $0 <= 10_000 } ?? true) }
 }
 
 public struct Suggestion: Equatable, Sendable {
@@ -26,7 +28,7 @@ public enum Suggester {
     /// - Parameters:
     ///   - covered: already logged this loop, plus scheduled items still to come.
     ///   - recent: foods eaten in the last three loops, newest first.
-    /// Caffeine supplements are left out. They come up only at the athlete's caffeine times. Drinks with caffeine, such as cola, are carb sources and can be suggested.
+    /// Anything with a real dose of caffeine is left out, drinks such as cola too. It comes up only at the athlete's caffeine times. A trace is fine.
     /// So are foods whose label doesn't list carbs, because the app can't tell if they fit.
     /// - Parameter prefers: how the athlete feels. Salty favors more sodium for the carbs, sweet favors less, and nausea favors one or two small items.
     ///   Each food's saltiness comes from its label, so it's an estimate.
@@ -36,20 +38,23 @@ public enum Suggester {
         let maxItems = prefers.contains(.nausea) ? 2 : Self.maxItems
         let nauseous = prefers.contains(.nausea)
         let eatenLast = recent.first.map { Set($0.keys) } ?? []
-        let pool = foods.filter { $0.canSuggest && ($0.label[.carbs] ?? 0) > 0 }
+        let pool = foods.filter { $0.isSuggested && ($0.label[.carbs] ?? 0) > 0 }
             .sorted { ($0.name, $0.id.uuidString) < ($1.name, $1.id.uuidString) }
         let favorites = Set(pool.filter(\.isFavorite).map(\.id))
         let tired = recent.count > 1 ? Set(recent[0].keys).intersection(recent[1].keys) : []
 
         struct Option { var servings: [UUID: Int]; var adds: Nutrients; var score: Double; var meets: Bool }
         var options: [Option] = []
+        // With nausea, one or two small items may not reach the goal. The closest is still better than nothing.
+        var fallsShort: [Option] = []
 
         func build(_ index: Int, _ servings: [UUID: Int], _ sum: Nutrients, _ count: Int) {
             guard sum.carbs <= carbsNeeded + carbRange else { return }
             if index == pool.count {
-                guard count > 0, abs(sum.carbs - carbsNeeded) <= carbRange, servings != recent.first else { return }
+                let reaches = abs(sum.carbs - carbsNeeded) <= carbRange
+                guard count > 0, reaches || nauseous, servings != recent.first else { return }
                 let sodiumOff = abs(sum.sodium - sodiumNeeded)
-                let meets = sodiumOff <= sodiumRange(goal.sodium)
+                let meets = reaches && sodiumOff <= sodiumRange(goal.sodium)
                 var score = abs(sum.carbs - carbsNeeded) + sodiumOff / 12 + Double(count) * 2 + Double(servings.values.max() ?? 0) * 2
                 let used = Set(servings.keys)
                 if meets, !used.intersection(favorites).subtracting(tired).isEmpty { score -= 9 }
@@ -61,7 +66,8 @@ public enum Suggester {
                 if prefers.contains(.sweet) { score += saltiness * 3 }
                 if nauseous { score += Double(count) * 3; if !used.intersection(eatenLast).isEmpty { score += 9 } }
                 if recent.count > 2, servings == recent[2] { score += 5 }
-                options.append(Option(servings: servings, adds: sum, score: score, meets: meets))
+                let option = Option(servings: servings, adds: sum, score: score, meets: meets)
+                if reaches { options.append(option) } else { fallsShort.append(option) }
                 return
             }
             let food = pool[index]
@@ -72,6 +78,7 @@ public enum Suggester {
             }
         }
         build(0, [:], Nutrients(), 0)
+        if options.isEmpty { options = fallsShort }
 
         // Best first. After each pick, options that share foods with it move down, so the list isn't near copies.
         func varied(_ list: [Option], _ count: Int) -> [Option] {

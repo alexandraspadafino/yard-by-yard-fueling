@@ -29,6 +29,13 @@ public struct Arrival: Codable, Equatable, Sendable {
     public var stamp: Stamp
 }
 
+public struct BathroomCheck: Codable, Equatable, Sendable {
+    /// nil after an answer is taken back.
+    public var peed: Bool?
+    public var at: Date
+    public var stamp: Stamp
+}
+
 /// Two entries that might be the same food logged by two people.
 public struct PossibleDuplicate: Equatable, Sendable {
     public let first: Entry
@@ -49,10 +56,13 @@ public struct RaceLog: Codable, Equatable, Sendable {
     private var savedDepartures: [Int: Arrival]?
     private var departures: [Int: Arrival] { savedDepartures ?? [:] }
 
+    /// Whether the athlete peed, keyed by loop. Optional, so older races still open.
+    private var savedBathroom: [Int: BathroomCheck]?
+
     public init() {}
 
     private var highestCounter: Int {
-        max(departures.values.map(\.stamp.counter).max() ?? 0, allNotes.values.map(\.stamp.counter).max() ?? 0, entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
+        max(savedBathroom?.values.map(\.stamp.counter).max() ?? 0, departures.values.map(\.stamp.counter).max() ?? 0, allNotes.values.map(\.stamp.counter).max() ?? 0, entries.values.map(\.stamp.counter).max() ?? 0, arrivals.values.map(\.stamp.counter).max() ?? 0)
     }
 
     private func nextStamp(_ device: String) -> Stamp { Stamp(counter: highestCounter + 1, device: device) }
@@ -147,6 +157,15 @@ public struct RaceLog: Codable, Equatable, Sendable {
         savedNotes?[id] = note
     }
 
+    /// nil when nobody has answered for this loop.
+    public func peed(inLoop loop: Int) -> Bool? { savedBathroom?[loop]?.peed }
+
+    /// nil takes the answer back.
+    public mutating func setPeed(_ peed: Bool?, inLoop loop: Int, device: String, at date: Date) {
+        guard loop >= 1 else { return }
+        savedBathroom = (savedBathroom ?? [:]).merging([loop: BathroomCheck(peed: peed, at: date, stamp: nextStamp(device))]) { $1 }
+    }
+
     // MARK: Syncing
 
     /// Adds another phone's changes. Nothing logged on either phone is lost. If both changed the same record, the later change is kept.
@@ -155,6 +174,9 @@ public struct RaceLog: Codable, Equatable, Sendable {
         arrivals.merge(other.arrivals) { $0.stamp >= $1.stamp ? $0 : $1 }
         if savedDepartures != nil || other.savedDepartures != nil {
             savedDepartures = departures.merging(other.departures) { $0.stamp >= $1.stamp ? $0 : $1 }
+        }
+        if savedBathroom != nil || other.savedBathroom != nil {
+            savedBathroom = (savedBathroom ?? [:]).merging(other.savedBathroom ?? [:]) { $0.stamp >= $1.stamp ? $0 : $1 }
         }
         if savedNotes != nil || other.savedNotes != nil { savedNotes = allNotes.merging(other.allNotes) { $0.stamp >= $1.stamp ? $0 : $1 } }
     }
@@ -179,11 +201,12 @@ public struct RaceLog: Codable, Equatable, Sendable {
 
     /// Always added up from the entries, never stored. `missing` lists, for each nutrient, the foods whose label doesn't give it,
     /// so a total is never shown as complete when it isn't.
+    /// Carb powder's carbs are left out, because the carb goal is for food. `RaceBook.bottleCarbs` has them.
     public func total(inLoop loop: Int, foods: [UUID: Food]) -> (nutrients: Nutrients, missing: [Nutrient: Set<UUID>]) {
         var sum = Nutrients(), missing: [Nutrient: Set<UUID>] = [:]
         for entry in entries(inLoop: loop) {
             let label = foods[entry.foodID]?.label ?? NutritionLabel()
-            sum = sum + label.known * entry.amount
+            sum = sum + (foods[entry.foodID]?.towardGoals ?? Nutrients()) * entry.amount
             for nutrient in label.notListed { missing[nutrient, default: []].insert(entry.foodID) }
         }
         return (sum, missing)

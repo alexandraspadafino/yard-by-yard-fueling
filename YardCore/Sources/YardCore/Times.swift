@@ -53,6 +53,19 @@ extension RaceBook {
     /// When the loop being run began. nil if nobody said when the athlete went out.
     public var loopBegan: Date? { race.advancesByClock ? nil : began(log.currentLoop) }
 
+    /// When the backyard loop being run closes. nil on a break, because the athlete is already in.
+    public func loopCloses(at now: Date) -> Date? {
+        guard clockStartsLoops, !hasEnded, race.actualStart != nil, breakNow(at: now) == nil else { return nil }
+        return clockStart(ofLoop: log.currentLoop + 1)
+    }
+
+    /// Ten minutes before the current backyard loop closes. Worked out ahead, so the phone can buzz while the app is closed.
+    public func closingAlert(after now: Date) -> Date? {
+        guard clockStartsLoops, !hasEnded, race.actualStart != nil, let closes = clockStart(ofLoop: log.currentLoop + 1) else { return nil }
+        let at = closes.addingTimeInterval(-600)
+        return at > now ? at : nil
+    }
+
     /// Every finished loop, in order.
     public func loopTimes(at now: Date) -> [LoopTimes] {
         guard !race.advancesByClock else { return [] }
