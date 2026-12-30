@@ -2,16 +2,16 @@ import Foundation
 
 public enum Feeling: String, Codable, CaseIterable, Sendable {
     case nausea = "Nausea", lowEnergy = "Low energy", cramping = "Cramping", hot = "Hot", cold = "Cold", good = "Feeling good"
-    /// These two steer the next suggestions toward salty or sweet foods.
+    /// No longer offered. Kept only so notes saved with them still load.
     case salty = "Craving salty", sweet = "Craving sweet"
 
     /// Shown as "Good" on its button. The stored word stays the same, so older races still open.
     public var title: String { self == .good ? "Good" : rawValue }
     /// The order of the buttons.
-    public static let shown: [Feeling] = [.good, .lowEnergy, .nausea, .cramping, .hot, .cold, .salty, .sweet]
+    public static let shown: [Feeling] = [.good, .lowEnergy, .nausea, .cramping, .hot, .cold]
 
     /// The feelings that change what's suggested.
-    public static let steering: Set<Feeling> = [.nausea, .salty, .sweet]
+    public static let steering: Set<Feeling> = [.nausea]
 }
 
 /// What someone noticed or was told. The app records it and never interprets it.

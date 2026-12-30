@@ -3,7 +3,6 @@ import Foundation
 /// About the athlete, filled in once and used for every race. A race keeps its own copy, which can be changed for that race only.
 /// A list that is nil hasn't been answered. An empty list means "None", and the two are never mixed up.
 public struct AthleteProfile: Codable, Equatable, Sendable {
-    public enum Craving: String, Codable, CaseIterable, Sendable { case salty = "Salty", sweet = "Sweet", neither = "Neither" }
     public enum CaffeineHabit: String, Codable, CaseIterable, Sendable { case none = "None", some = "1 or 2 a day", lots = "3 or more a day" }
 
     public var name = ""
@@ -17,7 +16,6 @@ public struct AthleteProfile: Codable, Equatable, Sendable {
     public var stomach: [String]?
     public var caffeineHabit: CaffeineHabit?
     public var caffeineReactions: [String]?
-    public var craving: Craving?
     /// Already in the food list of each new race.
     public var favorites: [Food] = []
     /// True once the athlete has been through every page.
@@ -59,7 +57,6 @@ public struct AthleteProfile: Codable, Equatable, Sendable {
         if medications == nil { out.append(("Medications", 3)) }
         if stomach == nil { out.append(("Stomach history", 4)) }
         if caffeineHabit == nil { out.append(("Usual caffeine", 4)) }
-        if craving == nil { out.append(("Salty or sweet", 5)) }
         return out
     }
 

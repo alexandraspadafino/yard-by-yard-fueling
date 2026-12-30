@@ -287,10 +287,6 @@ check("supplements are grouped by kind, guessed from the label when not chosen",
 let nauseaPick = Suggester.suggest(foods: all, goal: LoopGoal(carbs: 75, sodium: 500), covered: Nutrients(), prefers: [.nausea])
 check("when nauseous, suggestions are one or two small items", !nauseaPick.isEmpty && nauseaPick.allSatisfy { $0.servings.values.reduce(0, +) <= 2 })
 check("when those fall short of the goal, they are never labeled as reaching it", nauseaPick.allSatisfy { !$0.meetsGoals && $0.adds.carbs < 65 })
-let saltGoal = LoopGoal(carbs: 75, sodium: 500)
-let plainTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients()).first, saltyTop = Suggester.suggest(foods: all, goal: saltGoal, covered: Nutrients(), prefers: [.salty]).first
-func saltPerGram(_ x: Suggestion?) -> Double { guard let x, x.adds.carbs > 0 else { return 0 }; return x.adds.sodium / x.adds.carbs }
-check("craving salty moves the top suggestion to a saltier option", saltPerGram(saltyTop) > saltPerGram(plainTop))
 var raced = draft; raced.raceGoalChanges = [LoopTarget(startingLoop: 13, goal: LoopGoal(carbs: 50, sodium: 400))]
 check("a goal changed in the race starts at its loop and leaves earlier loops alone", raced.plan().goal(forLoop: 12)?.carbs == 60 && raced.plan().goal(forLoop: 13)?.carbs == 50 && raced.plan().goal(forLoop: 40)?.carbs == 50)
 draft.carbGoal = 0
@@ -470,9 +466,9 @@ check("water reads as an amount", stop.names([Food.water.id: 8]) == "8\u{a0}oz\u
 stop.toggle(.nausea, inLoop: 2, by: "A", device: "d", at: t0 + 3020)
 stop.toggle(.hot, inLoop: 2, by: "A", device: "d", at: t0 + 3021)
 check("feelings turn on with one tap", stop.feelings(inLoop: 2) == [.nausea, .hot])
-stop.log.addNote("wants salty", feelings: [.cold], loop: 2, by: "A", device: "d", at: t0 + 3022)
+stop.log.addNote("wants a cold drink", feelings: [.cold], loop: 2, by: "A", device: "d", at: t0 + 3022)
 stop.toggle(.nausea, inLoop: 2, by: "A", device: "d", at: t0 + 3030); stop.toggle(.cold, inLoop: 2, by: "A", device: "d", at: t0 + 3031)
-check("and off with another, keeping what was typed", stop.feelings(inLoop: 2) == [.hot] && stop.log.notes(inLoop: 2).contains { $0.text == "wants salty" })
+check("and off with another, keeping what was typed", stop.feelings(inLoop: 2) == [.hot] && stop.log.notes(inLoop: 2).contains { $0.text == "wants a cold drink" })
 stop.log.setPeed(true, inLoop: 2, device: "d", at: t0 + 3040)
 check("the bathroom answer is kept, and can be taken back", stop.log.peed(inLoop: 2) == true && { var s = stop.log; s.setPeed(nil, inLoop: 2, device: "d", at: t0 + 3050); return s.peed(inLoop: 2) == nil }())
 var mine = stop.log, theirs = stop.log

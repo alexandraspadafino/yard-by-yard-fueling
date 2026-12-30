@@ -104,22 +104,23 @@ struct StopPage: View {
 
     var body: some View {
         let logged = book.log.entries(inLoop: loop)
-        RacePage(title: "\(section.capitalized) \(loop)") { EmptyView() } content: {
+        // The back arrow returns to the race screen. Nothing is logged or undone by it.
+        RacePage(title: "\(section.capitalized) \(loop)", back: { model.closeStop(book) }) { EmptyView() } content: {
             if loop == book.log.currentLoop, let rest = book.breakNow(at: now) { BreakLine(book: book, rest: rest) }
             feelings
-            foodCard
-            bottleCard
-            scheduledCard
-            loopTotal
-            if !logged.isEmpty { loggedCard(logged) }
             bathroom
+            stopList
+            secondaryButtons
+            if !logged.isEmpty { loggedCard(logged) }
+            loopTotal
             notes
-            if logged.isEmpty, !book.race.advancesByClock {
-                Button("Athlete isn't in yet") { model.undoArrival(book, into: loop) }
-                    .font(.yard(16, bold: true)).frame(maxWidth: .infinity, minHeight: 44)
-            }
         } footer: {
-            Button("Done") { model.closeStop(book) }.buttonStyle(MainButton())
+            // Ticked items are logged, unticked ones are skipped. With nothing ticked, it just closes.
+            if hasTicks {
+                Button("Log and done") { logAndClose() }.buttonStyle(MainButton())
+            } else {
+                Button("Done") { model.closeStop(book) }.buttonStyle(MainButton())
+            }
         }
         // A second tap on "Athlete is in" would otherwise land on a button that appears in its place.
         .allowsHitTesting(isReady)
@@ -154,99 +155,70 @@ struct StopPage: View {
 
     private func small(_ text: String) -> some View { Text(text).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk)) }
 
-    private var foodCard: some View {
-        let rows = foodRows
-        return Card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Eat for \(section) \(loop)").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
-                if wantsFood, ideas == nil { ProgressView().frame(maxWidth: .infinity) }
-                if wantsFood, let idea {
-                    small(idea.meetsGoals ? "To reach the goals" : "Next closest to the goals")
-                } else if wantsFood, ideas != nil {
-                    let left = (book.plan.goal(forLoop: loop)?.carbs ?? 0) - book.covered(inLoop: loop).carbs
-                    Text(left < 8 ? "The scheduled items cover the carbs for this \(section)." : "None of your foods add up to these goals.").font(.yard(16))
-                } else if !wantsFood, book.hasLoggedFood(inLoop: loop) {
-                    small("Food is logged.")
-                }
-                ForEach(rows) { tick($0) }
-                logButton(rows, all: "Log food", some: "foods")
-                HStack(spacing: 10) {
-                    if wantsFood, let ideas, ideas.count > 1 { Button("Show another") { show(shown + 1) }.buttonStyle(SecondButton()) }
-                    Button("Let me pick") { picks = true }.buttonStyle(SecondButton())
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
-        }
-    }
-
-    /// Caffeine, pills and anything else from the schedule that doesn't go in the bottle, on its own so it's never mistaken for the food.
-    @ViewBuilder private var scheduledCard: some View {
-        let rows = scheduledRows, due = book.dueToCarry(inLoop: loop)
+    /// Everything for this stop in one list: what to eat, what the schedule calls for, and what goes in the bottle.
+    /// Everything starts ticked. Untick what the runner skipped; "Log and done" logs only what stays ticked.
+    @ViewBuilder private var stopList: some View {
+        let rows = foodRows + scheduledRows + bottleRows
+        let due = book.dueToCarry(inLoop: loop) + book.dueInBottle(inLoop: loop)
         let unknown = due.filter { $0.servings == nil }.compactMap { book.foods[$0.foodID]?.name }
-        if !due.isEmpty {
+        let needsWater = book.needsBottle(inLoop: loop), on = taken(rows)
+        if !rows.isEmpty || needsWater || wantsFood {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(due.carryTitle) on \(section) \(loop)").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
-                    small("From the schedule")
+                    Text("Eat and take for \(section) \(loop)").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
+                    if wantsFood, ideas == nil { ProgressView().frame(maxWidth: .infinity) }
+                    if wantsFood, let idea {
+                        small(idea.meetsGoals ? "To reach the goals" : "Next closest to the goals")
+                    } else if wantsFood, ideas != nil {
+                        let left = (book.plan.goal(forLoop: loop)?.carbs ?? 0) - book.covered(inLoop: loop).carbs
+                        Text(left < 8 ? "The scheduled items cover the carbs for this \(section)." : "None of your foods add up to these goals.").font(.yard(16))
+                    }
+                    if wantsFood, let ideas, ideas.count > 1 {
+                        Button("Different food combo") { show(shown + 1) }.buttonStyle(SecondButton())
+                    }
                     ForEach(rows) { tick($0) }
                     if !unknown.isEmpty { Text("\(unknown.joined(separator: ", ")): amount not listed. Use Let me pick.").font(.yard(13)) }
-                    logButton(rows, all: "Log scheduled", some: "scheduled")
+                    if !on.isEmpty {
+                        let sum = nutrients(on)
+                        small("Ticked: \(whole(sum.carbs)) g carbs, \(whole(sum.sodium)) mg sodium")
+                    }
+                    if needsWater {
+                        small(book.hasPlainBottle(inLoop: loop) ? "Plain water. The schedule adds nothing on this \(section)." : "Bottle: put in the bottle")
+                        if book.plan.bottle == nil || changesBottle {
+                            BottleField(milliliters: Binding { book.plan.bottle } set: { changesBottle = true; model.setBottle($0, of: book) })
+                            small("Kept for every \(section) after this one.")
+                        } else {
+                            Button("Change bottle size") { changesBottle = true }.buttonStyle(SecondButton())
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
             }
         }
     }
 
-    /// What the crew puts in the bottle for this loop.
-    private var bottleCard: some View {
-        let unit = FluidUnit.current, rows = bottleRows, due = book.dueInBottle(inLoop: loop), needsWater = book.needsBottle(inLoop: loop), on = taken(rows)
-        let unknown = due.filter { $0.servings == nil }.compactMap { book.foods[$0.foodID]?.name }
-        return Card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Bottle for \(section) \(loop)").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
-                if needsWater || !due.isEmpty {
-                    small(book.hasPlainBottle(inLoop: loop) ? "Plain water. The schedule adds nothing on this \(section)." : "Put in the bottle")
-                    ForEach(rows) { tick($0) }
-                    if !unknown.isEmpty { Text("\(unknown.joined(separator: ", ")): amount not listed. Use Let me pick.").font(.yard(13)) }
-                    if needsWater, book.plan.bottle == nil || changesBottle {
-                        BottleField(milliliters: Binding { book.plan.bottle } set: { changesBottle = true; model.setBottle($0, of: book) })
-                        small("Kept for every \(section) after this one.")
-                    }
-                    if !rows.isEmpty {
-                        Button(on.count == rows.count ? "Log bottle" : "Log \(on.count) of \(rows.count) in the bottle") {
-                            changesBottle = false
-                            let water = on.first { $0.id.food == Food.water.id }?.amount ?? 0
-                            model.logBottle(on.filter { $0.id.food != Food.water.id }.reduce(into: [:]) { $0[$1.id.food, default: 0] += $1.amount },
-                                            milliliters: water * FluidUnit.millilitersPerOunce, in: book, loop: loop)
-                        }
-                        .buttonStyle(MainButton(onCard: true)).disabled(on.isEmpty)
-                    }
-                    if needsWater, book.plan.bottle != nil, !changesBottle { Button("Change bottle size") { changesBottle = true }.buttonStyle(SecondButton()) }
-                } else {
-                    small("The bottle is logged.")
-                }
-                Text("Extra water").font(.yard(13, bold: true)).padding(.top, 4)
-                HStack(spacing: 8) {
-                    ForEach(unit.quickAmounts, id: \.self) { n in
-                        Chip(title: "+\(whole(n)) \(unit.title)", isOn: false) { model.logWater(n, in: book, loop: loop) }.accessibilityLabel("Add \(whole(n)) \(unit.title) of water")
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
-        }
+    /// Let me pick, below the list.
+    private var secondaryButtons: some View {
+        Button("Let me pick") { picks = true }.buttonStyle(SecondButton())
     }
 
-    /// What the ticked rows add, and the button that logs only them.
-    @ViewBuilder private func logButton(_ rows: [Row], all: String, some: String) -> some View {
-        let on = taken(rows)
-        if !rows.isEmpty {
-            let sum = nutrients(on)
-            small("\(whole(sum.carbs)) g carbs, \(whole(sum.sodium)) mg sodium")
-            Button(on.count == rows.count ? all : "Log \(on.count) of \(rows.count) \(some)") {
-                model.log(on.reduce(into: [:]) { $0[$1.id.food, default: 0] += $1.amount }, in: book, loop: loop)
-            }
-            .buttonStyle(MainButton(onCard: true)).disabled(on.isEmpty)
+    /// Anything still ticked, so the footer knows to log and not just close.
+    private var hasTicks: Bool { !taken(foodRows + scheduledRows + bottleRows).isEmpty }
+
+    /// Logs the food and schedule items that stay ticked, then the bottle, then closes the stop.
+    private func logAndClose() {
+        let food = taken(foodRows + scheduledRows)
+        if !food.isEmpty {
+            model.log(food.reduce(into: [:]) { $0[$1.id.food, default: 0] += $1.amount }, in: book, loop: loop)
         }
+        let bottle = taken(bottleRows)
+        if !bottle.isEmpty {
+            changesBottle = false
+            let water = bottle.first { $0.id.food == Food.water.id }?.amount ?? 0
+            model.logBottle(bottle.filter { $0.id.food != Food.water.id }.reduce(into: [:]) { $0[$1.id.food, default: 0] += $1.amount },
+                            milliliters: water * FluidUnit.millilitersPerOunce, in: book, loop: loop)
+        }
+        model.closeStop(book)
     }
 
     /// Everything logged and ticked, against the goals.
@@ -416,7 +388,7 @@ struct NoteSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Add a note").font(.yard(26, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
                 Field(label: "Anything worth remembering") {
-                    TextField("Note", text: $text, prompt: Text("Wants salty food next").foregroundStyle(Color(theme.cardMutedInk)), axis: .vertical)
+                    TextField("", text: $text, axis: .vertical)
                         .lineLimit(3...6).padding(.vertical, 10).accessibilityLabel("Note").focused($isTyping)
                 }
                 Button("Save note") {

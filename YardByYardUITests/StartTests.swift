@@ -29,7 +29,6 @@ final class StartTests: AppTest {
         snap("05 Stomach")
         tap("Next")
         see("Favorites")
-        tap("Salty")
         snap("06 Favorites")
         tap("Done")
         see("Tell us about your race")

@@ -30,8 +30,7 @@ public enum Suggester {
     ///   - recent: foods eaten in the last three loops, newest first.
     /// Anything with a real dose of caffeine is left out, drinks such as cola too. It comes up only at the athlete's caffeine times. A trace is fine.
     /// So are foods whose label doesn't list carbs, because the app can't tell if they fit.
-    /// - Parameter prefers: how the athlete feels. Salty favors more sodium for the carbs, sweet favors less, and nausea favors one or two small items.
-    ///   Each food's saltiness comes from its label, so it's an estimate.
+    /// - Parameter prefers: how the athlete feels. Nausea favors one or two small items.
     public static func suggest(foods: [Food], goal: LoopGoal, covered: Nutrients, recent: [[UUID: Int]] = [], prefers: Set<Feeling> = [], limit: Int = 9) -> [Suggestion] {
         let carbsNeeded = goal.carbs - covered.carbs, sodiumNeeded = goal.sodium - covered.sodium
         guard carbsNeeded >= 8, limit > 0 else { return [] }
@@ -60,10 +59,6 @@ public enum Suggester {
                 if meets, !used.intersection(favorites).subtracting(tired).isEmpty { score -= 9 }
                 if !used.intersection(tired).isEmpty { score += 9 }
                 if recent.count > 1, servings == recent[1] { score += 10 }
-                // Salt per gram of carbs, so a salty pretzel beats a mild gel even though both fit the carbs.
-                let saltiness = min(sum.sodium / max(sum.carbs, 1), 20)
-                if prefers.contains(.salty) { score -= saltiness * 3 }
-                if prefers.contains(.sweet) { score += saltiness * 3 }
                 if nauseous { score += Double(count) * 3; if !used.intersection(eatenLast).isEmpty { score += 9 } }
                 if recent.count > 2, servings == recent[2] { score += 5 }
                 let option = Option(servings: servings, adds: sum, score: score, meets: meets)

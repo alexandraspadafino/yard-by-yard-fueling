@@ -40,7 +40,8 @@ extension RaceBook {
         let last = log.currentLoop - 1
         guard !race.advancesByClock, !hasEnded, race.actualStart != nil, last >= 1, let arrival = log.arrivals[last] else { return nil }
         if clockStartsLoops {
-            guard let next = clockStart(ofLoop: last + 1), next > arrival.at, now < next else { return nil }
+            // Leaving the tent (tapped) ends the break early, even in a backyard race where the clock starts the next loop.
+            guard let next = clockStart(ofLoop: last + 1), next > arrival.at, now < next, log.wentOut(after: last) == nil else { return nil }
             return Break(since: arrival.at, until: next)
         }
         return log.wentOut(after: last) == nil ? Break(since: arrival.at, until: nil) : nil

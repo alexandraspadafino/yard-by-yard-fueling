@@ -77,6 +77,8 @@ struct RaceHero: View {
     let title: String
     /// Room kept clear on the right, for the buttons on top of the picture.
     var clear: CGFloat = 18
+    /// Room kept clear on the left, for a back arrow.
+    var leading: CGFloat = 16
     var height: CGFloat = 104
 
     var body: some View {
@@ -118,7 +120,7 @@ struct RaceHero: View {
                 }
                 .accessibilityHidden(true)
                 Text(title).font(.yard(26, bold: true, as: .largeTitle)).foregroundStyle(Color(theme.skyInk))
-                    .minimumScaleFactor(0.6).lineLimit(2).padding(.leading, 16).padding(.trailing, clear).padding(.top, top + 12)
+                    .minimumScaleFactor(0.6).lineLimit(2).padding(.leading, leading).padding(.trailing, clear).padding(.top, top + 12)
                     .accessibilityAddTraits(.isHeader)
             }
             .frame(height: height + top).offset(y: -top)
@@ -136,12 +138,14 @@ struct RacePage: View {
     private let title: String
     /// Packs the content closer, step by step, until it all shows without scrolling. The Race tab uses this.
     private let fits: Bool
+    /// When set, a back arrow sits at the top left.
+    private let back: (() -> Void)?
     private let menu: AnyView?
     private let content: AnyView
     private let footer: AnyView
 
-    init<Menu: View, Content: View, Footer: View>(title: String, fits: Bool = false, @ViewBuilder menu: () -> Menu, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
-        self.title = title; self.fits = fits
+    init<Menu: View, Content: View, Footer: View>(title: String, fits: Bool = false, back: (() -> Void)? = nil, @ViewBuilder menu: () -> Menu, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.title = title; self.fits = fits; self.back = back
         self.menu = Menu.self == EmptyView.self ? nil : AnyView(MoreMenu(items: menu))
         self.content = AnyView(content()); self.footer = AnyView(footer())
     }
@@ -160,12 +164,21 @@ struct RacePage: View {
     }
 
     private func hero(_ height: CGFloat) -> some View {
-        RaceHero(title: title, clear: goHome != nil ? 136 : menu != nil ? 82 : 18, height: height).overlay(alignment: .topTrailing) {
+        RaceHero(title: title, clear: goHome != nil ? 136 : menu != nil ? 82 : 18, leading: back == nil ? 16 : 64, height: height).overlay(alignment: .topTrailing) {
             HStack(spacing: 8) {
                 HomeButton()
                 menu
             }
             .padding(.trailing, 16).padding(.top, 14)
+        }
+        .overlay(alignment: .topLeading) {
+            if let back {
+                Button(action: back) {
+                    Pill { Image(systemName: "chevron.left").font(.system(size: 16, weight: .semibold)) }
+                }
+                .buttonStyle(.plain).accessibilityLabel("Back")
+                .padding(.leading, 16).padding(.top, 14)
+            }
         }
     }
 
@@ -362,10 +375,13 @@ struct UnderWayPage: View {
         } footer: {
             if byClock {
                 Button("Log food") { model.openStop(book, loop: loop) }.buttonStyle(MainButton())
-            } else if onBreak, !book.clockStartsLoops {
-                Button("Athlete is out") { model.athleteIsOut(book, after: last) }.buttonStyle(MainButton())
-                // For when nobody tapped it as they left.
-                Button("Already back from \(section) \(loop)") { model.athleteIsIn(book, from: loop) }.font(.yard(16, bold: true)).frame(minHeight: 44)
+            } else if onBreak {
+                // Ends the break and moves the card on to the next stop.
+                Button("Athlete left the tent") { model.athleteIsOut(book, after: last) }.buttonStyle(MainButton())
+                // For when nobody tapped it as they left. A backyard race is timed by the clock, so it never needs this.
+                if !book.clockStartsLoops {
+                    Button("Already back from \(section) \(loop)") { model.athleteIsIn(book, from: loop) }.font(.yard(16, bold: true)).frame(minHeight: 44)
+                }
             } else {
                 Button("Athlete is in") { model.athleteIsIn(book, from: loop) }.buttonStyle(MainButton())
                 if let out = book.log.wentOut(after: last), !book.clockStartsLoops, now.timeIntervalSince(out) < 600 {

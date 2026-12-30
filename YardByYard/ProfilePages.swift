@@ -112,10 +112,6 @@ struct ProfilePages: View {
     }
 
     @ViewBuilder private var favorites: some View {
-        Text("When a race starts, do you want salty or sweet?").font(.yard(16, bold: true))
-        HStack(spacing: 8) {
-            ForEach(AthleteProfile.Craving.allCases, id: \.self) { c in Chip(title: c.rawValue, isOn: profile.craving == c) { profile.craving = profile.craving == c ? nil : c } }
-        }
         FoodList(foods: Binding { profile.favorites } set: { new in
             // Everything here is a favorite, so races suggest it more often.
             profile.favorites = new.map { food in var f = food; f.isFavorite = f.canSuggest; return f }
