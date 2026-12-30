@@ -310,6 +310,22 @@ struct UnderWayPage: View {
         return (book.race.advancesByClock || book.breakNow(at: now) != nil) && loop > 1 ? loop : loop + 1
     }
 
+    /// The countdown's section and its end. Backyard last man standing always uses the clock's hour, not when the runner came in.
+    private var countdownEnd: (section: Int, end: Date)? {
+        if book.clockStartsLoops, let length = book.race.fixedSection, length > 0 {
+            let index = max(0, Int(now.timeIntervalSince(book.race.start) / length))
+            return (index + 1, book.race.start.addingTimeInterval(Double(index + 1) * length))
+        }
+        let loop = book.currentLoop(at: now)
+        return sectionEnd(loop).map { (loop, $0) }
+    }
+
+    /// When the current section ends. Only known where the clock starts each section; nil otherwise.
+    private func sectionEnd(_ loop: Int) -> Date? {
+        guard book.race.fixedSection != nil, let from = book.window(forLoop: loop + 1)?.lowerBound else { return nil }
+        return book.race.start.addingTimeInterval(from)
+    }
+
     var body: some View {
         let loop = book.currentLoop(at: now), section = book.race.tracking.section, byClock = book.race.advancesByClock
         let onBreak = book.breakNow(at: now) != nil, last = loop - 1
@@ -318,14 +334,31 @@ struct UnderWayPage: View {
             Button("Change goals from \(section) \(loop + 1)", systemImage: "target") { changesGoals = true }
             Button("Change the plan", systemImage: "list.bullet.clipboard") { model.changePlan(of: book) }
         } content: {
-            GoalStrip(book: book, loop: serving)
-            ClockCard(book: book, now: now)
+            // The one time on this page: how long until the current section ends. Once the hour has passed
+            // with the runner still out, it counts how far past instead of sticking at 0:00.
+            if let countdown = countdownEnd {
+                let end = countdown.end
+                VStack(alignment: .leading, spacing: 2) {
+                    if now < end {
+                        Text(timerInterval: now...end, countsDown: true)
+                            .font(.yard(44, bold: true, as: .largeTitle)).monospacedDigit()
+                        Text("left in this \(section)").font(.yard(15, bold: true)).foregroundStyle(Color(theme.mutedInk))
+                    } else {
+                        Text(end, style: .timer)
+                            .font(.yard(44, bold: true, as: .largeTitle)).monospacedDigit()
+                        Text("past the hour. Tap Athlete is in when they come in.").font(.yard(15, bold: true)).foregroundStyle(Color(theme.mutedInk))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
             if serving == loop {
                 ReadyCard(book: book, loop: loop, idea: idea, title: "Still to have on \(section) \(loop)")
             } else {
                 ReadyCard(book: book, loop: loop + 1, idea: idea, title: byClock ? "Up next, \(section) \(loop + 1)" : "Ready for when they come in")
             }
-            if let next = book.nextCaffeine(after: now) { Text("Next caffeine: \(next.at.raceText(book.race, time: true))").font(.yard(16, bold: true)) }
+            if let next = book.nextCaffeine(after: now) {
+                Text("Next caffeine: \(next.at.raceText(book.race, time: true)) · \(book.names([next.foodID: next.servings]))").font(.yard(16, bold: true))
+            }
         } footer: {
             if byClock {
                 Button("Log food") { model.openStop(book, loop: loop) }.buttonStyle(MainButton())
@@ -398,7 +431,14 @@ private struct ReadyCard: View {
     }
 
     private var divider: some View { RowLine().padding(.vertical, [5, 3, 2, 0, 0][tightness]) }
-    private func heading(_ text: String) -> some View { Text(text).font(.yard(tightness > 1 ? 13 : 16, bold: true)) }
+    /// A filled band across the card, the same size as the foods, so each section is easy to find.
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.yard([26, 20, 16, 16, 13][tightness], bold: true)).minimumScaleFactor(0.7)
+            .foregroundStyle(Color(theme.onAccent))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, [6, 5, 4, 3, 2][tightness])
+            .background(Color(theme.accent), in: .rect(cornerRadius: 8))
+    }
 
     @ViewBuilder private func eat(_ lines: [String]) -> some View {
         if !lines.isEmpty {
