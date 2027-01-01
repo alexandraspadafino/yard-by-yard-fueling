@@ -10,6 +10,9 @@ struct YardByYardApp: App {
 
     init() {
         let model = AppModel()
+        #if DEBUG
+        if CommandLine.arguments.contains("-testRace") { model.openTestRaceAtLaunch() }
+        #endif
         _model = State(initialValue: model)
         var plays = model.screen == .home
         #if DEBUG
@@ -26,7 +29,7 @@ struct YardByYardApp: App {
                 .overlayPreferenceValue(BrandKey.self) { brand in
                     if isLaunching {
                         GeometryReader { screen in
-                            LaunchAnimation(logo: brand["logo"].map { screen[$0] }, name: brand["name"].map { screen[$0] }, isSkipped: skipsIntro) { isLaunching = false }
+                            LaunchAnimation(theme: Theme(model.sky(at: .now)), logo: brand["logo"].map { screen[$0] }, name: brand["name"].map { screen[$0] }, isSkipped: skipsIntro) { isLaunching = false }
                         }
                         .ignoresSafeArea()
                     }
@@ -55,7 +58,7 @@ struct YardByYardApp: App {
 
     @ViewBuilder private var page: some View {
         if model.needsSignIn {
-            LaunchColors { SignInPage() }
+            FollowsSky { SignInPage() }
         } else {
             switch model.screen {
             case .setup where model.draft != nil:
@@ -66,16 +69,10 @@ struct YardByYardApp: App {
             case .profile: FollowsSky { ProfileView() }.environment(\.goHome) { model.goHome() }
             case .account: FollowsSky { AccountPage() }
             case .races: FollowsSky { RacesPage() }.environment(\.goHome) { model.goHome() }
-            default: LaunchColors { WelcomeView() }
+            default: FollowsSky { WelcomeView() }
             }
         }
     }
-}
-
-/// The launch animation's purple, for signing in and Home.
-struct LaunchColors<Content: View>: View {
-    @ViewBuilder let content: Content
-    var body: some View { content.environment(\.theme, .launch).preferredColorScheme(.dark) }
 }
 
 /// Colors that change with the time of day, even while the page is open.

@@ -5,7 +5,7 @@ enum ColorChoice: String, Codable { case sun, day, night }
 
 /// Race day. The colors follow the sun at the race's town, unless the crew picks one look.
 struct RaceView: View {
-    enum Tab: String, CaseIterable { case race = "Race", foods = "Foods", log = "Log", settings = "Settings" }
+    enum Tab: String, CaseIterable { case race = "Race", foods = "Foods", log = "Log", analytics = "Analytics", settings = "Settings" }
     @Environment(AppModel.self) private var model
     let book: RaceBook
     @State private var tab = Tab.race
@@ -17,7 +17,13 @@ struct RaceView: View {
             let theme = Theme(model.sky(at: time.date)), stop = book.hasEnded ? nil : model.openStop(book)
             VStack(spacing: 0) {
                 if book.hasEnded {
-                    SummaryPage(book: book)
+                    // A finished race keeps the summary, the log and Analytics. Analytics opens first, right after End race.
+                    switch tab {
+                    case .analytics: AnalyticsTab(book: book)
+                    case .log: TabPage(title: "Log") { LogContent(book: book, now: time.date) }
+                    default: SummaryPage(book: book)
+                    }
+                    TabBar(tab: $tab, foodsNeedWork: false, tabs: [.race, .analytics, .log])
                 } else if let stop {
                     StopPage(book: book, loop: stop, now: time.date).id(stop)
                 } else {
@@ -28,6 +34,7 @@ struct RaceView: View {
                     case .log: TabPage(title: "Log") {
                         if book.race.actualStart == nil { Text("Everything you log will show up here once the race starts.").font(.yard(16)) } else { LogContent(book: book, now: time.date) }
                     }
+                    case .analytics: AnalyticsTab(book: book)
                     case .settings: SettingsPage(book: book)
                     }
                     if foodPage == nil || tab != .foods { TabBar(tab: $tab, foodsNeedWork: model.foods(of: book).contains(where: \.needsNutrition)) }
@@ -38,6 +45,8 @@ struct RaceView: View {
             .environment(\.goHome, book.race.actualStart == nil ? { model.goHome() } : nil)
             .preferredColorScheme(theme.isDark ? .dark : .light)
         }
+        // Ending the race goes straight to the connect prompt on Analytics.
+        .onChange(of: book.hasEnded) { _, ended in if ended { tab = .analytics } }
     }
 }
 
@@ -46,11 +55,13 @@ private struct TabBar: View {
     @Binding var tab: RaceView.Tab
     /// Puts a dot on Foods, for something typed in a hurry that has no nutrition yet.
     let foodsNeedWork: Bool
-    private let icons: [RaceView.Tab: String] = [.race: "figure.run", .foods: "fork.knife", .log: "list.bullet", .settings: "gearshape"]
+    /// The tabs shown. A finished race leaves out Foods and Settings.
+    var tabs: [RaceView.Tab] = RaceView.Tab.allCases
+    private let icons: [RaceView.Tab: String] = [.race: "figure.run", .foods: "fork.knife", .log: "list.bullet", .analytics: "chart.bar.xaxis", .settings: "gearshape"]
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(RaceView.Tab.allCases, id: \.self) { t in
+            ForEach(tabs, id: \.self) { t in
                 let isOn = t == tab, hasDot = t == .foods && foodsNeedWork
                 Button { tab = t } label: {
                     VStack(spacing: 3) {
@@ -141,11 +152,13 @@ struct RacePage: View {
     /// When set, a back arrow sits at the top left.
     private let back: (() -> Void)?
     private let menu: AnyView?
+    /// Optional button at the top right, next to Home, such as a check-in.
+    private let corner: AnyView?
     private let content: AnyView
     private let footer: AnyView
 
-    init<Menu: View, Content: View, Footer: View>(title: String, fits: Bool = false, back: (() -> Void)? = nil, @ViewBuilder menu: () -> Menu, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
-        self.title = title; self.fits = fits; self.back = back
+    init<Menu: View, Content: View, Footer: View>(title: String, fits: Bool = false, back: (() -> Void)? = nil, corner: AnyView? = nil, @ViewBuilder menu: () -> Menu, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
+        self.title = title; self.fits = fits; self.back = back; self.corner = corner
         self.menu = Menu.self == EmptyView.self ? nil : AnyView(MoreMenu(items: menu))
         self.content = AnyView(content()); self.footer = AnyView(footer())
     }
@@ -164,8 +177,9 @@ struct RacePage: View {
     }
 
     private func hero(_ height: CGFloat) -> some View {
-        RaceHero(title: title, clear: goHome != nil ? 136 : menu != nil ? 82 : 18, leading: back == nil ? 16 : 64, height: height).overlay(alignment: .topTrailing) {
+        RaceHero(title: title, clear: (goHome != nil ? 136 : menu != nil ? 82 : 18) + (corner != nil ? 96 : 0), leading: back == nil ? 16 : 80, height: height).overlay(alignment: .topTrailing) {
             HStack(spacing: 8) {
+                corner
                 HomeButton()
                 menu
             }

@@ -109,13 +109,6 @@ public struct Theme: Equatable, Sendable {
                   darkness: 1 - smooth((m + h + 60) / 60) * (1 - smooth((m - h) / 50)))
     }
 
-    /// The bright purple of the launch animation, for signing in and Home.
-    public static let launch: Theme = {
-        // Same order as the other colors. Dark purple is for tapping, pale lavender is for reading and typing.
-        let c = colors(0xb757eb, 0xb757eb, 0xcf8cf5, 0xf0e2fc, 0x9b3fd1, 0x7d2ab5, 0xf2f2f7, 0xffffff, 0x7d2ab5)
-        return Theme(c, ink: light, button: RGB(0x2e0a4a), onButton: light, accent: RGB(0x4a1470), choice: RGB(0x4a1470), chosen: RGB(0x2e0a4a), sunHeight: 1, darkness: 0.6)
-    }()
-
     private init(_ c: [RGB], ink chosenInk: RGB? = nil, button chosenButton: RGB? = nil, onButton chosenOnButton: RGB? = nil, accent chosenAccent: RGB? = nil,
                  choice chosenChoice: RGB? = nil, chosen chosenChosen: RGB? = nil,
                  sunHeight: Double, darkness: Double) {

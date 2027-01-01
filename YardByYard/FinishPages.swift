@@ -155,6 +155,10 @@ struct RacesPage: View {
         } footer: {
             // One race at a time. The one going is on Home.
             if !model.hasRaceGoing { Button(model.draft == nil ? "New race" : "Continue setting up") { model.newRace() }.buttonStyle(MainButton()) }
+            #if DEBUG
+            // Debug builds only. Makes a finished race with made-up records, for checking the summary and Analytics.
+            Button("Create test race") { model.createTestRace() }.buttonStyle(SecondButton())
+            #endif
         }
     }
 

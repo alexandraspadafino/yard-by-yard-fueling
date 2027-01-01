@@ -350,6 +350,28 @@ final class AppModel {
     func openSummary(_ book: RaceBook) { summaryID = book.id; screen = .race }
     func closeSummary() { summaryID = nil; screen = .races }
 
+    /// Finished races whose connect step was passed, so the Analyzing step shows. Kept in memory only.
+    private(set) var analysisStarted: Set<UUID> = []
+    func startAnalysis(_ book: RaceBook) { analysisStarted.insert(book.id) }
+
+    #if DEBUG
+    /// Launch argument "-testRace": a made-up finished race with its summary open. An account is added so nothing asks to sign in.
+    func openTestRaceAtLaunch() {
+        if saved.account == nil { saved.account = Account() }
+        createTestRace()
+    }
+
+    /// Replaces the last test race with a fresh one of made-up records, and opens its summary.
+    func createTestRace() {
+        let book = TestRace.make()
+        var next = saved
+        next.books.removeAll { $0.race.name == TestRace.name }
+        next.books.append(book)
+        saved = next
+        openSummary(book)
+    }
+    #endif
+
     // MARK: Foods during the race
 
     func foods(of book: RaceBook) -> [Food] { saved.setups?[book.id]?.foods ?? [] }

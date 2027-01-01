@@ -10,13 +10,14 @@ struct BrandKey: PreferenceKey {
 /// The logo and name at the top of the sign-in and Home screens. Invisible until the launch animation has landed on it.
 struct BrandHeader: View {
     @Environment(\.isLaunching) private var isLaunching
+    @Environment(\.theme) private var theme
     static let nameSize: CGFloat = 46
 
     var body: some View {
         VStack(spacing: 2) {
-            LaunchLogo(lap: 1).frame(width: 96, height: 96)
+            LaunchLogo(lap: 1, tint: Color(theme.ink)).frame(width: 96, height: 96)
                 .anchorPreference(key: BrandKey.self, value: .bounds) { ["logo": $0] }
-            Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: Self.nameSize)).foregroundStyle(.white).fixedSize()
+            Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: Self.nameSize)).foregroundStyle(Color(theme.ink)).fixedSize()
                 .anchorPreference(key: BrandKey.self, value: .bounds) { ["name": $0] }
         }
         .opacity(isLaunching ? 0 : 1)
@@ -41,8 +42,10 @@ private struct AppearsAfterLaunch: ViewModifier {
 }
 
 /// Shown once over the first screen on a cold launch. The measurements come from design/LAUNCH_ANIMATION.md.
-/// It ends by gliding the logo and name to their places on the screen below, which has the same purple background.
+/// It ends by gliding the logo and name to their places on the screen below. Both use the sky's colors for the time of day.
 struct LaunchAnimation: View {
+    /// The sky colors for the time the app opened.
+    let theme: Theme
     let logo: CGRect?
     let name: CGRect?
     /// Set by a tap anywhere.
@@ -62,27 +65,27 @@ struct LaunchAnimation: View {
             // The spec places the name by its baseline.
             let nameCenter = CGPoint(x: center.x, y: 540.5 * scale - (nameFont?.ascender ?? 64) + tall / 2)
             let toLogo = hasLanded ? logo : nil, toName = hasLanded ? name : nil
-            Color("LaunchBackground")
+            Color(theme.background)
                 .overlay {
                     ForEach(0..<8) { i in
                         let radius = 299 + 38 * Double(i)
                         Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
-                            .stroke(.white.opacity(0.34 - 0.035 * Double(i)), lineWidth: 2)
+                            .stroke(Color(theme.ink).opacity(0.34 - 0.035 * Double(i)), lineWidth: 2)
                     }
                     .opacity(hasLanded ? 0 : 1)
                 }
                 .overlay {
-                    LaunchLogo(lap: reduceMotion ? 1 : lap).frame(width: 184, height: 184)
+                    LaunchLogo(lap: reduceMotion ? 1 : lap, tint: Color(theme.ink)).frame(width: 184, height: 184)
                         .scaleEffect((toLogo?.width ?? 184) / 184)
                         .position(toLogo.map { CGPoint(x: $0.midX, y: $0.midY) } ?? center)
                 }
                 .overlay {
-                    Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: 64)).foregroundStyle(.white).fixedSize()
+                    Text("Yard by Yard").font(.custom("BarlowCondensed-Bold", fixedSize: 64)).foregroundStyle(Color(theme.ink)).fixedSize()
                         .scaleEffect(toName == nil ? 1 : BrandHeader.nameSize / 64)
                         .position(toName.map { CGPoint(x: $0.midX, y: $0.midY) } ?? nameCenter)
                 }
                 .overlay(alignment: .top) {
-                    Text("Fuel smarter every ultra").font(.custom("Barlow-Medium", fixedSize: 18)).foregroundStyle(.white).fixedSize()
+                    Text("Fuel smarter every ultra").font(.custom("Barlow-Medium", fixedSize: 18)).foregroundStyle(Color(theme.ink)).fixedSize()
                         .alignmentGuide(.top) { $0[.firstTextBaseline] - 581.5 * scale }
                         .opacity(hasLanded ? 0 : 1)
                 }
@@ -115,15 +118,17 @@ struct LaunchAnimation: View {
 
 struct LaunchLogo: View {
     let lap: Double
+    /// The ink of the sky the logo sits on.
+    var tint: Color = .white
 
     var body: some View {
         ZStack {
             LogoRing()
-                .fill(Color(.sRGB, red: 242 / 255, green: 242 / 255, blue: 247 / 255, opacity: 0.83))
+                .fill(tint.opacity(0.83))
                 .mask { LapSoFar(lap: lap) }
-            LogoDot().fill(.white).rotationEffect(.degrees(360 * lap))
-            LogoPath(data: Self.drop, x: 59.86, y: 56.954).fill(.white)
-            LogoPath(data: Self.apple, x: 94.44, y: 82.434).fill(.white)
+            LogoDot().fill(tint).rotationEffect(.degrees(360 * lap))
+            LogoPath(data: Self.drop, x: 59.86, y: 56.954).fill(tint)
+            LogoPath(data: Self.apple, x: 94.44, y: 82.434).fill(tint)
         }
     }
 

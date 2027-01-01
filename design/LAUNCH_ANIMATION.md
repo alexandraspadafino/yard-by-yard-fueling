@@ -12,7 +12,7 @@ Build this natively in SwiftUI. Do not embed a video. `yard-by-yard-launch-scree
 
 ## System launch screen
 
-iOS does not animate the system launch screen. Make it plain `#B757EB` with no text or image, so it blends into the first frame. The project currently generates its launch screen (`INFOPLIST_KEY_UILaunchScreen_Generation`). Set the background with a color asset.
+iOS does not animate the system launch screen. Make it plain daytime cream `#FFFAF3` (the `LaunchBackground` color asset) with no text or image, so it blends into the first frame. The animation itself uses the sky colors for the time the app opens. The project currently generates its launch screen (`INFOPLIST_KEY_UILaunchScreen_Generation`). Set the background with a color asset.
 
 ## Colors
 

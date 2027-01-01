@@ -501,12 +501,8 @@ check("caffeine adds up over any 24 hours", setup.mostCaffeineInADay() == 500 &&
 check("a fluid goal reaches the race plan", setup.plan().goal(forLoop: 2)?.fluids == 500 && setup.isAnswered(6) && { var s = setup; s.fluidGoal = 0; return !s.isAnswered(6) }())
 check("the preview places clock items using the usual loop time", { guard let b = setup.book() else { return false }; return (2...12).contains { b.planned(inLoop: $0, usualLength: 5400).contains { $0.isCaffeine } } && !(2...12).contains { b.planned(inLoop: $0, usualLength: nil).contains { $0.isCaffeine } } }())
 check("typed foods need nutrition, and foods without sodium do too", Food(name: "Quesadilla").needsNutrition && Food(name: "Old", label: NutritionLabel([.carbs: 20])).needsNutrition && !gel.needsNutrition)
-let purple = Theme.launch
-check("launch purple is readable: large white text, and small text on cards and buttons", purple.ink.contrast(with: purple.background) >= 3 && purple.cardInk.contrast(with: purple.card) >= 4.5 && purple.cardMutedInk.contrast(with: purple.card) >= 4.5
-    && purple.onButton.contrast(with: purple.button) >= 4.5 && purple.onAccent.contrast(with: purple.accent) >= 4.5 && purple.bar.contrast(with: purple.card) >= 3
-    && purple.onChoice.contrast(with: purple.choice) >= 4.5 && purple.onChosen.contrast(with: purple.chosen) >= 4.5 && purple.choice.contrast(with: purple.background) >= 3)
 let everyHour = stride(from: -720.0, through: 720, by: 5).map { Theme(SunClock(minutes: $0, halfDay: 322)) }
-check("no orange button on a purple background, at any time of day", ([purple] + everyHour.filter(\.isDark)).allSatisfy { $0.button.b > $0.button.g && $0.button.b > $0.button.r * 0.9 })
+check("no orange button on a dark background, at any time of day", everyHour.filter(\.isDark).allSatisfy { $0.button.b > $0.button.g && $0.button.b > $0.button.r * 0.9 })
 
 var zeroCan = Food(name: "Red Bull Zero", label: NutritionLabel([.carbs: 0, .sodium: 100, .calories: 5]), canSuggest: false); zeroCan.supplementKind = .caffeine
 check("a caffeine source without its caffeine is flagged, and stays under caffeine", zeroCan.needsCaffeine && zeroCan.needsNutrition && zeroCan.kind == .caffeine && { var f = zeroCan; f.label[.caffeine] = 80; return !f.needsNutrition && f.kind == .caffeine }())

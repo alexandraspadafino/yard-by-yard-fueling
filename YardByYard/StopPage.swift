@@ -61,12 +61,15 @@ struct StopPage: View {
     @State private var picks = false
     @State private var addsNote = false
     @State private var isReady = false
+    @State private var checksIn = false
 
     private struct Row: Identifiable {
         struct ID: Hashable { let food: UUID; let isScheduled: Bool }
         let id: ID
         let amount: Double
         let detail: String?
+        /// Carried by the runner (gels, bottle) rather than eaten in the tent.
+        var carried = false
     }
 
     private var section: String { book.race.tracking.section }
@@ -85,35 +88,35 @@ struct StopPage: View {
 
     /// What the schedule calls for on this loop and isn't logged yet. Never mixed in with the food.
     private var scheduledRows: [Row] {
-        var due: [UUID: (amount: Double, detail: String)] = [:]
+        var due: [UUID: (amount: Double, detail: String, carried: Bool)] = [:]
         for item in book.dueToCarry(inLoop: loop) {
             guard let servings = item.servings else { continue }
-            due[item.foodID] = ((due[item.foodID]?.amount ?? 0) + servings, item.isCaffeine ? "Caffeine time" : item.place == .carried ? "Carry" : "Take before going out")
+            due[item.foodID] = ((due[item.foodID]?.amount ?? 0) + servings, item.isCaffeine ? "Caffeine time" : item.place == .carried ? "Carry" : "Take before going out", item.place == .carried)
         }
-        return byName(due.map { Row(id: .init(food: $0.key, isScheduled: true), amount: $0.value.amount, detail: $0.value.detail) })
+        return byName(due.map { Row(id: .init(food: $0.key, isScheduled: true), amount: $0.value.amount, detail: $0.value.detail, carried: $0.value.carried) })
     }
 
     /// This loop's water, and what the schedule says to mix into it.
     private var bottleRows: [Row] {
         var due: [UUID: Double] = [:]
         for item in book.dueInBottle(inLoop: loop) { if let servings = item.servings { due[item.foodID, default: 0] += servings } }
-        let mixed = due.map { id, n in Row(id: .init(food: id, isScheduled: true), amount: n, detail: book.foods[id]?.serving.flatMap { $0.isEmpty ? nil : n == 1 ? $0 : "\(short(n)) \u{00D7} \($0)" }) }
-        let water = book.needsBottle(inLoop: loop) ? book.plan.bottle.map { [Row(id: .init(food: Food.water.id, isScheduled: true), amount: $0 / FluidUnit.millilitersPerOunce, detail: nil)] } ?? [] : []
+        let mixed = due.map { id, n in Row(id: .init(food: id, isScheduled: true), amount: n, detail: book.foods[id]?.serving.flatMap { $0.isEmpty ? nil : n == 1 ? $0 : "\(short(n)) \u{00D7} \($0)" }, carried: true) }
+        let water = book.needsBottle(inLoop: loop) ? book.plan.bottle.map { [Row(id: .init(food: Food.water.id, isScheduled: true), amount: $0 / FluidUnit.millilitersPerOunce, detail: nil, carried: true)] } ?? [] : []
         return water + byName(mixed)
     }
 
     var body: some View {
         let logged = book.log.entries(inLoop: loop)
         // The back arrow returns to the race screen. Nothing is logged or undone by it.
-        RacePage(title: "\(section.capitalized) \(loop)", back: { model.closeStop(book) }) { EmptyView() } content: {
+        // Fits on one screen: the food card takes the spare height, so nothing sits empty above the footer.
+        let checkInButton = AnyView(Button { checksIn = true } label: { Pill { Text("Check-in") } }.buttonStyle(.plain).accessibilityLabel("Check-in"))
+        RacePage(title: "\(section.capitalized) \(loop)", fits: true, back: { model.closeStop(book) }, corner: checkInButton) { EmptyView() } content: {
             if loop == book.log.currentLoop, let rest = book.breakNow(at: now) { BreakLine(book: book, rest: rest) }
-            feelings
-            bathroom
             stopList
-            secondaryButtons
+            actions
             if !logged.isEmpty { loggedCard(logged) }
             loopTotal
-            notes
+            typedNotes
         } footer: {
             // Ticked items are logged, unticked ones are skipped. With nothing ticked, it just closes.
             if hasTicks {
@@ -130,6 +133,7 @@ struct StopPage: View {
             let found = await Task.detached { book.suggestions(forLoop: loop) }.value
             if !Task.isCancelled { if found != ideas { show(0) }; ideas = found }
         }
+        .sheet(isPresented: $checksIn) { CheckInSheet(book: book, loop: loop).environment(\.theme, theme) }
         .sheet(isPresented: $picks) { PickSheet(book: book, loop: loop).environment(\.theme, theme) }
         .sheet(isPresented: $addsNote) { NoteSheet(book: book, loop: loop).environment(\.theme, theme) }
     }
@@ -137,23 +141,15 @@ struct StopPage: View {
     /// A new suggestion starts with everything ticked. Scheduled items keep their ticks.
     private func show(_ n: Int) { shown = n; skipped = skipped.filter(\.isScheduled) }
 
-    private func heading(_ text: String) -> some View { Text(text).font(.yard(16, bold: true)).padding(.top, 4).accessibilityAddTraits(.isHeader) }
-
-    /// Placed first, since it changes the suggestion below.
-    private var feelings: some View {
-        let having = book.feelings(inLoop: loop)
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("How's \(model.athleteName(in: book) ?? "the athlete")?")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                ForEach(Feeling.shown, id: \.self) { f in Chip(title: f.title, isOn: having.contains(f), isSmall: true) { model.toggle(f, in: book, loop: loop) } }
-            }
-        }
-    }
-
     private func taken(_ rows: [Row]) -> [Row] { rows.filter { !skipped.contains($0.id) } }
     private func nutrients(_ rows: [Row]) -> Nutrients { rows.reduce(Nutrients()) { $0 + (book.foods[$1.id.food]?.towardGoals ?? Nutrients()) * $1.amount } }
 
     private func small(_ text: String) -> some View { Text(text).font(.yard(13)).foregroundStyle(Color(theme.cardMutedInk)) }
+
+    /// Label above a group of rows in the stop list.
+    private func group(_ text: String) -> some View {
+        Text(text).font(.yard(13, bold: true)).textCase(.uppercase).foregroundStyle(Color(theme.cardMutedInk)).padding(.top, 6).accessibilityAddTraits(.isHeader)
+    }
 
     /// Everything for this stop in one list: what to eat, what the schedule calls for, and what goes in the bottle.
     /// Everything starts ticked. Untick what the runner skipped; "Log and done" logs only what stays ticked.
@@ -161,11 +157,17 @@ struct StopPage: View {
         let rows = foodRows + scheduledRows + bottleRows
         let due = book.dueToCarry(inLoop: loop) + book.dueInBottle(inLoop: loop)
         let unknown = due.filter { $0.servings == nil }.compactMap { book.foods[$0.foodID]?.name }
-        let needsWater = book.needsBottle(inLoop: loop), on = taken(rows)
+        let needsWater = book.needsBottle(inLoop: loop)
         if !rows.isEmpty || needsWater || wantsFood {
             Card {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Eat and take for \(section) \(loop)").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 8) {
+                        Text("Eat and take").font(.yard(16, bold: true)).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 4)
+                        if wantsFood, let ideas, ideas.count > 1 {
+                            Button { show(shown + 1) } label: { Pill { Text("Different food combo") } }.buttonStyle(.plain)
+                        }
+                    }
                     if wantsFood, ideas == nil { ProgressView().frame(maxWidth: .infinity) }
                     if wantsFood, let idea {
                         small(idea.meetsGoals ? "To reach the goals" : "Next closest to the goals")
@@ -173,15 +175,16 @@ struct StopPage: View {
                         let left = (book.plan.goal(forLoop: loop)?.carbs ?? 0) - book.covered(inLoop: loop).carbs
                         Text(left < 8 ? "The scheduled items cover the carbs for this \(section)." : "None of your foods add up to these goals.").font(.yard(16))
                     }
-                    if wantsFood, let ideas, ideas.count > 1 {
-                        Button("Different food combo") { show(shown + 1) }.buttonStyle(SecondButton())
+                    let tent = rows.filter { !$0.carried }, carry = rows.filter(\.carried)
+                    if !tent.isEmpty {
+                        group("In the tent")
+                        ForEach(tent) { tick($0) }
                     }
-                    ForEach(rows) { tick($0) }
+                    if !carry.isEmpty || needsWater {
+                        group("Carry with them")
+                        ForEach(carry) { tick($0) }
+                    }
                     if !unknown.isEmpty { Text("\(unknown.joined(separator: ", ")): amount not listed. Use Let me pick.").font(.yard(13)) }
-                    if !on.isEmpty {
-                        let sum = nutrients(on)
-                        small("Ticked: \(whole(sum.carbs)) g carbs, \(whole(sum.sodium)) mg sodium")
-                    }
                     if needsWater {
                         small(book.hasPlainBottle(inLoop: loop) ? "Plain water. The schedule adds nothing on this \(section)." : "Bottle: put in the bottle")
                         if book.plan.bottle == nil || changesBottle {
@@ -194,12 +197,16 @@ struct StopPage: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 12)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
-    /// Let me pick, below the list.
-    private var secondaryButtons: some View {
-        Button("Let me pick") { picks = true }.buttonStyle(SecondButton())
+    /// Let me pick and Add a note, side by side.
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button("Let me pick") { picks = true }.buttonStyle(SecondButton()).frame(maxWidth: .infinity)
+            Button("Add a note") { addsNote = true }.buttonStyle(SecondButton()).frame(maxWidth: .infinity)
+        }
     }
 
     /// Anything still ticked, so the footer knows to log and not just close.
@@ -264,19 +271,8 @@ struct StopPage: View {
         }
     }
 
-    private var bathroom: some View {
-        let answer = book.log.peed(inLoop: loop)
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Peed this \(section)?")
-            HStack(spacing: 8) {
-                // A second tap takes the answer back.
-                Chip(title: "Yes", isOn: answer == true) { model.setPeed(answer == true ? nil : true, in: book, loop: loop) }
-                Chip(title: "No", isOn: answer == false) { model.setPeed(answer == false ? nil : false, in: book, loop: loop) }
-            }
-        }
-    }
-
-    @ViewBuilder private var notes: some View {
+    /// Notes already typed for this loop. Adding one is under Add a note, above.
+    @ViewBuilder private var typedNotes: some View {
         let typed = book.log.notes(inLoop: loop).filter { !$0.text.isEmpty }
         if !typed.isEmpty {
             Card {
@@ -291,7 +287,39 @@ struct StopPage: View {
                 }
             }
         }
-        Button("Add a note") { addsNote = true }.buttonStyle(SecondButton()).padding(.top, 4)
+    }
+}
+
+/// Peed this section and how the athlete feels. Opened from the corner of the stop page, so the food stays on the main screen.
+struct CheckInSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.theme) private var theme
+    let book: RaceBook
+    let loop: Int
+    /// The newest copy, so the chips update as they're tapped.
+    private var latest: RaceBook { model.books.first { $0.id == book.id } ?? book }
+
+    var body: some View {
+        let current = latest, having = current.feelings(inLoop: loop), answer = current.log.peed(inLoop: loop)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Check-in").font(.yard(26, bold: true, as: .title2)).accessibilityAddTraits(.isHeader)
+            Text("Peed this \(current.race.tracking.section)?").font(.yard(16, bold: true))
+            HStack(spacing: 8) {
+                // A second tap takes the answer back.
+                Chip(title: "Yes", isOn: answer == true) { model.setPeed(answer == true ? nil : true, in: current, loop: loop) }
+                Chip(title: "No", isOn: answer == false) { model.setPeed(answer == false ? nil : false, in: current, loop: loop) }
+            }
+            Text("How's \(model.athleteName(in: current) ?? "the athlete")?").font(.yard(16, bold: true))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(Feeling.shown, id: \.self) { f in Chip(title: f.title, isOn: having.contains(f), isSmall: true) { model.toggle(f, in: current, loop: loop) } }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color(theme.ink))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(Color(theme.background).ignoresSafeArea())
+        .presentationDetents([.medium])
     }
 }
 
